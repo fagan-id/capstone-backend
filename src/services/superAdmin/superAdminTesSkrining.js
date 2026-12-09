@@ -4,6 +4,7 @@
  */
 
 import AppError from "../../utils/appError.js";
+import { catatAktivitasTesDiperbarui } from "./activityLog.js";
 
 /**
  * Format objek tes skrining untuk respon daftar.
@@ -487,6 +488,8 @@ export async function updateOverviewTesSkrining(db, id, data) {
     ? { id: updated.kategori_asesmen[0].id, nama: updated.kategori_asesmen[0].nama }
     : updatedDomain;
 
+  await catatAktivitasTesDiperbarui(db, id, updated.nama);
+
   return {
     id: updated.id,
     nama: updated.nama,
@@ -502,30 +505,18 @@ export async function updateOverviewTesSkrining(db, id, data) {
 }
 
 /**
- * Menghapus tes skrining dengan validasi ketat keamanan relasi.
- * Mencegah penghapusan tes yang sudah memiliki riwayat hasil skrining siswa atau jawaban pertanyaan.
+ * Menghapus tes skrining secara permanen beserta seluruh data terkait (cascade dalam transaksi).
  *
  * @param {object} db Prisma client / transaction
  * @param {number} id ID tes skrining
  */
 export async function hapusTesSkrining(db, id) {
-  // 1. Verifikasi tes skrining ada beserta relasinya
+  // 1. Verifikasi tes skrining ada beserta pertanyaan terkaitnya
   const existing = await db.tes_skrining.findUnique({
     where: { id },
     include: {
-      _count: {
-        select: {
-          hasil_tes: true,
-          pertanyaan: true
-        }
-      },
       pertanyaan: {
-        select: {
-          id: true,
-          _count: {
-            select: { jawaban_siswa: true }
-          }
-        }
+        select: { id: true }
       }
     }
   });
@@ -534,28 +525,7 @@ export async function hapusTesSkrining(db, id) {
     throw AppError.notFound("Data tes skrining tidak ditemukan.");
   }
 
-  // 2. Cek apakah tes memiliki riwayat pengerjaan skrining siswa (hasil_tes)
-  const totalHasilTes = existing._count?.hasil_tes ?? 0;
-  if (totalHasilTes > 0) {
-    throw AppError.badRequest(
-      "Tes skrining tidak dapat dihapus karena sudah memiliki riwayat hasil skrining siswa."
-    );
-  }
-
-  // 3. Cek apakah ada butir pertanyaan yang pernah dijawab siswa (jawaban_siswa)
-  const adaJawabanSiswa = existing.pertanyaan?.some(
-    (p) => (p._count?.jawaban_siswa ?? 0) > 0
-  );
-  if (adaJawabanSiswa) {
-    throw AppError.badRequest(
-      "Tes skrining tidak dapat dihapus karena butir pertanyaannya sudah memiliki riwayat jawaban siswa."
-    );
-  }
-
-  // 4. Eksekusi penghapusan aman dalam transaksi:
-  // - Lepas tautan kategori_asesmen (jika ada)
-  // - Hapus draf opsi jawaban dan butir pertanyaan jika ada (tanpa riwayat siswa)
-  // - Hapus baris tes skrining
+  // 2. Eksekusi penghapusan permanen seluruh data terkait dalam satu transaksi atomik
   const eksekusiHapus = async (tx) => {
     if (tx.kategori_asesmen && typeof tx.kategori_asesmen.updateMany === "function") {
       await tx.kategori_asesmen.updateMany({
@@ -564,8 +534,53 @@ export async function hapusTesSkrining(db, id) {
       });
     }
 
+    // Jika ada sesi skrining yang menggunakan tes Level 1 ini, bersihkan seluruh hasilnya
+    if (tx.sesi_skrining && typeof tx.sesi_skrining.findMany === "function") {
+      const sesiTerkait = await tx.sesi_skrining.findMany({
+        where: { tes_skrining_id: id },
+        select: { id: true }
+      });
+      if (sesiTerkait.length > 0) {
+        const sesiIds = sesiTerkait.map((s) => s.id);
+        const hasilFilter = { sesi_skrining_id: { in: sesiIds } };
+        if (tx.jawaban_siswa && typeof tx.jawaban_siswa.deleteMany === "function") {
+          await tx.jawaban_siswa.deleteMany({ where: { hasil_skrining: hasilFilter } });
+        }
+        if (tx.hasil_kategori && typeof tx.hasil_kategori.deleteMany === "function") {
+          await tx.hasil_kategori.deleteMany({ where: { hasil_skrining: hasilFilter } });
+        }
+        if (tx.hasil_tes && typeof tx.hasil_tes.deleteMany === "function") {
+          await tx.hasil_tes.deleteMany({ where: { hasil_skrining: hasilFilter } });
+        }
+        if (tx.hasil_skrining && typeof tx.hasil_skrining.deleteMany === "function") {
+          await tx.hasil_skrining.deleteMany({ where: hasilFilter });
+        }
+        if (typeof tx.sesi_skrining.deleteMany === "function") {
+          await tx.sesi_skrining.deleteMany({ where: { id: { in: sesiIds } } });
+        }
+      }
+    }
+
+    if (tx.hasil_tes && typeof tx.hasil_tes.deleteMany === "function") {
+      await tx.hasil_tes.deleteMany({
+        where: { tes_skrining_id: id }
+      });
+    }
+
     if (existing.pertanyaan?.length > 0) {
       const pIds = existing.pertanyaan.map((p) => p.id);
+      if (tx.jawaban_siswa && typeof tx.jawaban_siswa.deleteMany === "function") {
+        await tx.jawaban_siswa.deleteMany({
+          where: { pertanyaan_id: { in: pIds } }
+        });
+      }
+      // Lepas self-FK kondisi pemicu sebelum menghapus opsi dan pertanyaan
+      if (tx.pertanyaan && typeof tx.pertanyaan.updateMany === "function") {
+        await tx.pertanyaan.updateMany({
+          where: { tes_skrining_id: id },
+          data: { pemicu_pertanyaan_id: null, pemicu_opsi_id: null }
+        });
+      }
       if (tx.opsi_jawaban && typeof tx.opsi_jawaban.deleteMany === "function") {
         await tx.opsi_jawaban.deleteMany({
           where: { pertanyaan_id: { in: pIds } }
@@ -576,6 +591,18 @@ export async function hapusTesSkrining(db, id) {
           where: { id: { in: pIds } }
         });
       }
+    }
+
+    if (tx.rentang_penilaian && typeof tx.rentang_penilaian.deleteMany === "function") {
+      await tx.rentang_penilaian.deleteMany({
+        where: { tes_skrining_id: id }
+      });
+    }
+
+    if (tx.konversi_t_score && typeof tx.konversi_t_score.deleteMany === "function") {
+      await tx.konversi_t_score.deleteMany({
+        where: { tes_skrining_id: id }
+      });
     }
 
     return await tx.tes_skrining.delete({

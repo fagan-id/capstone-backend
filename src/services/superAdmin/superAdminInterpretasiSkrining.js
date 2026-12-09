@@ -5,6 +5,7 @@
  */
 
 import AppError from "../../utils/appError.js";
+import { catatAktivitasTesDiperbarui } from "./activityLog.js";
 
 const CATATAN_KLINIS_DEFAULT =
   "Screening ini merupakan skrining awal dan bukan diagnosis. Hasil perlu ditindaklanjuti dengan observasi atau asesmen profesional apabila diperlukan.";
@@ -335,6 +336,8 @@ export async function updateInterpretasiLevel1(db, tesId, domainId, payload) {
     data: dataToUpdate
   });
 
+  await catatAktivitasTesDiperbarui(db, tesId, tes.nama);
+
   return {
     kategori_id: updated.id,
     nama_domain: updated.nama,
@@ -381,6 +384,8 @@ export async function updateInterpretasiLevel2(db, tesId, rentangId, payload) {
     where: { id: rentangId },
     data: dataToUpdate
   });
+
+  await catatAktivitasTesDiperbarui(db, tesId, tes.nama);
 
   const minVal = Number(updated.skor_min);
   const maxVal = updated.skor_max !== null && updated.skor_max !== undefined ? Number(updated.skor_max) : null;

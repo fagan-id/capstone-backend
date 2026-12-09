@@ -356,29 +356,43 @@ test("PUT dan PATCH /api/super-admin/sekolah/:id memperbarui data sekolah", asyn
   }
 });
 
-test("DELETE /api/super-admin/sekolah/:id ditolak dengan 405 Method Not Allowed (CRU tanpa Delete)", async () => {
+test("DELETE /api/super-admin/sekolah/:id menghapus sekolah atau mengembalikan 404 jika tidak ditemukan", async () => {
   const tokenAdmin = buatTestToken("SUPER_ADMIN", 1);
 
-  await denganServer(async (baseUrl) => {
-    // 1. DELETE pada /:id
-    const resId = await fetch(`${baseUrl}/api/super-admin/sekolah/1`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${tokenAdmin}` }
-    });
+  const origFindUnique = prisma.sekolah.findUnique;
+  const origDelete = prisma.sekolah.delete;
+  const origTransaction = prisma.$transaction;
 
-    assert.equal(resId.status, 405);
-    const bodyId = await resId.json();
-    assert.equal(bodyId.success, false);
-    assert.match(bodyId.message, /Operasi hapus sekolah tidak diizinkan/);
-
-    // 2. DELETE pada root /
-    const resRoot = await fetch(`${baseUrl}/api/super-admin/sekolah`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${tokenAdmin}` }
-    });
-
-    assert.equal(resRoot.status, 405);
+  prisma.sekolah.findUnique = async ({ where }) => (where.id === 1 ? { id: 1, nama: "SD Dihapus" } : null);
+  prisma.sekolah.delete = async ({ where }) => ({ id: where.id });
+  prisma.$transaction = async (fn) => await fn({
+    sekolah: prisma.sekolah
   });
+
+  try {
+    await denganServer(async (baseUrl) => {
+      // 1. Berhasil hapus (200)
+      const resOk = await fetch(`${baseUrl}/api/super-admin/sekolah/1`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${tokenAdmin}` }
+      });
+      assert.equal(resOk.status, 200);
+      const bodyOk = await resOk.json();
+      assert.equal(bodyOk.success, true);
+      assert.equal(bodyOk.data.id, 1);
+
+      // 2. Tidak ditemukan (404)
+      const resNotFound = await fetch(`${baseUrl}/api/super-admin/sekolah/999`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${tokenAdmin}` }
+      });
+      assert.equal(resNotFound.status, 404);
+    });
+  } finally {
+    prisma.sekolah.findUnique = origFindUnique;
+    prisma.sekolah.delete = origDelete;
+    prisma.$transaction = origTransaction;
+  }
 });
 
 test("Rute /api/admin/sekolah mengembalikan 404 karena rute Super Admin eksklusif di /super-admin/sekolah", async () => {

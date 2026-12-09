@@ -5,6 +5,7 @@
 
 import bcrypt from "bcrypt";
 import AppError from "../../utils/appError.js";
+import { catatAktivitas } from "./activityLog.js";
 
 /**
  * Menghasilkan username unik dari email atau nama sekolah bila tidak disediakan.
@@ -237,6 +238,15 @@ export async function tambahSekolah(db, data) {
       }
     });
 
+    await catatAktivitas(db, {
+      kategori: "sekolah",
+      aktivitas: "Sekolah baru ditambahkan",
+      detail: baru.nama,
+      status: "Baru",
+      badge_color: "green",
+      entitas_id: baru.id
+    });
+
     return formatSekolah(baru);
   } catch (err) {
     if (err.code === "P2002") {
@@ -378,6 +388,17 @@ export async function updateSekolah(db, id, data) {
       }
     });
 
+    if (existing.aktif && updated.aktif === false) {
+      await catatAktivitas(db, {
+        kategori: "sekolah",
+        aktivitas: "Sekolah dinonaktifkan",
+        detail: updated.nama,
+        status: "Nonaktif",
+        badge_color: "red",
+        entitas_id: updated.id
+      });
+    }
+
     return formatSekolah(updated);
   } catch (err) {
     if (err.code === "P2002") {
@@ -395,4 +416,56 @@ export async function updateSekolah(db, id, data) {
     }
     throw err;
   }
+}
+
+/**
+ * Menghapus data sekolah beserta seluruh data terkait (kelas, siswa, sesi, hasil) secara atomik.
+ *
+ * @param {object} db Prisma client / transaction
+ * @param {number} id ID sekolah
+ */
+export async function hapusSekolah(db, id) {
+  const existing = await db.sekolah.findUnique({ where: { id } });
+  if (!existing) {
+    throw AppError.notFound("Data sekolah tidak ditemukan.");
+  }
+
+  const eksekusi = async (tx) => {
+    const sesiFilter = { sesi_skrining: { sekolah_id: id } };
+
+    if (tx.jawaban_siswa && typeof tx.jawaban_siswa.deleteMany === "function") {
+      await tx.jawaban_siswa.deleteMany({ where: { hasil_skrining: sesiFilter } });
+    }
+    if (tx.hasil_kategori && typeof tx.hasil_kategori.deleteMany === "function") {
+      await tx.hasil_kategori.deleteMany({ where: { hasil_skrining: sesiFilter } });
+    }
+    if (tx.hasil_tes && typeof tx.hasil_tes.deleteMany === "function") {
+      await tx.hasil_tes.deleteMany({ where: { hasil_skrining: sesiFilter } });
+    }
+    if (tx.hasil_skrining && typeof tx.hasil_skrining.deleteMany === "function") {
+      await tx.hasil_skrining.deleteMany({ where: sesiFilter });
+    }
+    if (tx.sesi_skrining && typeof tx.sesi_skrining.deleteMany === "function") {
+      await tx.sesi_skrining.deleteMany({ where: { sekolah_id: id } });
+    }
+    if (tx.siswa && typeof tx.siswa.deleteMany === "function") {
+      await tx.siswa.deleteMany({ where: { sekolah_id: id } });
+    }
+    if (tx.kelas && typeof tx.kelas.deleteMany === "function") {
+      await tx.kelas.deleteMany({ where: { sekolah_id: id } });
+    }
+
+    return tx.sekolah.delete({ where: { id } });
+  };
+
+  if (typeof db.$transaction === "function") {
+    await db.$transaction(eksekusi);
+  } else {
+    await eksekusi(db);
+  }
+
+  return {
+    id: existing.id,
+    nama: existing.nama
+  };
 }

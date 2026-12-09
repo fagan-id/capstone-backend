@@ -97,37 +97,19 @@ const angka = (d) => (d === null || d === undefined ? null : Number(d.toString()
 const tanggal = (d) => (d ? d.toISOString().slice(0, 10) : null);
 
 /**
- * @param {object} db
- * @param {number} sekolahId
- * @param {number} hasilId
+ * Menyusun respon detail hasil skrining dari baris hasil_skrining yang sudah di-include.
+ * Dipakai bersama oleh role Sekolah dan Super Admin (mode read-only tanpa info responden & rekomendasi).
+ *
+ * @param {object} h
+ * @param {{ sertakanResponden?: boolean, sertakanRekomendasi?: boolean }} [opsi]
  */
-export async function getDetailHasil(db, sekolahId, hasilId) {
-  const h = await db.hasil_skrining.findFirst({
-    where: { id: hasilId, sesi_skrining: { sekolah_id: sekolahId } },
-    include: {
-      siswa: { select: { nama: true, nisn: true, kelas: { select: { nama: true } } } },
-      sesi_skrining: { select: { id: true, nama: true, kode: true, tanggal_pelaksanaan: true } },
-      hasil_kategori: {
-        include: { kategori_asesmen: { select: { id: true, nama: true, urutan: true } } },
-        orderBy: { kategori_asesmen: { urutan: "asc" } }
-      },
-      hasil_tes: { include: { tes_skrining: TES }, orderBy: { id: "asc" } },
-      jawaban_siswa: {
-        include: {
-          pertanyaan: { select: { nomor_urut: true, teks: true, kategori_asesmen_id: true, tes_skrining: TES } },
-          opsi_jawaban: { select: { label: true, teks: true, skor: true } }
-        }
-      }
-    }
-  });
-  if (!h) throw AppError.notFound("Hasil skrining tidak ditemukan.");
-
-  const jawaban = h.jawaban_siswa
+export function formatDetailHasil(h, { sertakanResponden = true, sertakanRekomendasi = true } = {}) {
+  const jawaban = (h.jawaban_siswa || [])
     .map((j) => ({ tes: j.pertanyaan.tes_skrining, nomor_urut: j.pertanyaan.nomor_urut, teks: j.pertanyaan.teks, opsi: j.opsi_jawaban }))
     .sort((a, b) => a.tes.level - b.tes.level || a.tes.id - b.tes.id || a.nomor_urut - b.nomor_urut);
 
   const teksTertinggi = teksSkorTertinggi(
-    h.jawaban_siswa
+    (h.jawaban_siswa || [])
       .filter((j) => j.pertanyaan.tes_skrining.level === 1)
       .map((j) => ({
         kategori_asesmen_id: j.pertanyaan.kategori_asesmen_id,
@@ -139,45 +121,91 @@ export async function getDetailHasil(db, sekolahId, hasilId) {
 
   const s = h.sesi_skrining;
 
-  return {
+  const hasil = {
     id: h.id,
     // Kelas saat ini, bukan kelas saat skrining; skema belum menyimpannya (Q21).
     siswa: { nama: h.siswa.nama, nisn: h.siswa.nisn, kelas: h.siswa.kelas.nama },
     sesi: { id: s.id, nama: s.nama, kode: s.kode, tanggal_pelaksanaan: tanggal(s.tanggal_pelaksanaan) },
-    responden: {
+    status: statusHasil(h.selesai),
+    waktu_mulai: h.waktu_mulai,
+    waktu_selesai: h.waktu_selesai,
+    perlu_tindak_lanjut: perluTindakLanjut(h.hasil_kategori || []),
+    hasil_kategori: (h.hasil_kategori || []).map((k) => {
+      const item = {
+        kategori: k.kategori_asesmen,
+        skor_tertinggi: k.skor_tertinggi,
+        skor_tertinggi_teks: teksTertinggi.get(k.kategori_asesmen.id) ?? null,
+        ambang_batas: k.ambang_batas,
+        terindikasi: k.terindikasi,
+        deskripsi: k.deskripsi
+      };
+      if (sertakanRekomendasi) {
+        item.rekomendasi = k.rekomendasi;
+      }
+      return item;
+    }),
+    hasil_tes: (h.hasil_tes || [])
+      .filter((t) => t.tes_skrining.level !== 1)
+      .map((t) => {
+        const item = {
+          tes: { id: t.tes_skrining.id, nama: t.tes_skrining.nama },
+          selesai: t.selesai,
+          metode_skoring: t.metode_skoring,
+          total_skor: t.total_skor,
+          skor_prorata: t.skor_prorata,
+          rata_rata: angka(t.rata_rata),
+          t_score: angka(t.t_score),
+          kategori_hasil: t.kategori_hasil,
+          deskripsi_hasil: t.deskripsi_hasil
+        };
+        if (sertakanRekomendasi) {
+          item.rekomendasi_hasil = t.rekomendasi_hasil;
+        }
+        return item;
+      }),
+    jawaban
+  };
+
+  if (sertakanResponden) {
+    hasil.responden = {
       nama: h.nama_responden,
       hubungan: h.hubungan_responden,
       nomor_hp: h.nomor_hp_responden,
       nomor_wa: nomorWa(h.nomor_hp_responden)
-    },
-    status: statusHasil(h.selesai),
-    waktu_mulai: h.waktu_mulai,
-    waktu_selesai: h.waktu_selesai,
-    kesimpulan: h.kesimpulan,
-    perlu_tindak_lanjut: perluTindakLanjut(h.hasil_kategori),
-    hasil_kategori: h.hasil_kategori.map((k) => ({
-      kategori: k.kategori_asesmen,
-      skor_tertinggi: k.skor_tertinggi,
-      skor_tertinggi_teks: teksTertinggi.get(k.kategori_asesmen.id) ?? null,
-      ambang_batas: k.ambang_batas,
-      terindikasi: k.terindikasi,
-      deskripsi: k.deskripsi,
-      rekomendasi: k.rekomendasi
-    })),
-    hasil_tes: h.hasil_tes
-      .filter((t) => t.tes_skrining.level !== 1)
-      .map((t) => ({
-        tes: { id: t.tes_skrining.id, nama: t.tes_skrining.nama },
-        selesai: t.selesai,
-        metode_skoring: t.metode_skoring,
-        total_skor: t.total_skor,
-        skor_prorata: t.skor_prorata,
-        rata_rata: angka(t.rata_rata),
-        t_score: angka(t.t_score),
-        kategori_hasil: t.kategori_hasil,
-        deskripsi_hasil: t.deskripsi_hasil,
-        rekomendasi_hasil: t.rekomendasi_hasil
-      })),
-    jawaban
-  };
+    };
+    hasil.kesimpulan = h.kesimpulan;
+  }
+
+  return hasil;
+}
+
+export const INCLUDE_DETAIL_HASIL = {
+  siswa: { select: { nama: true, nisn: true, kelas: { select: { nama: true } } } },
+  sesi_skrining: { select: { id: true, nama: true, kode: true, tanggal_pelaksanaan: true } },
+  hasil_kategori: {
+    include: { kategori_asesmen: { select: { id: true, nama: true, urutan: true } } },
+    orderBy: { kategori_asesmen: { urutan: "asc" } }
+  },
+  hasil_tes: { include: { tes_skrining: TES }, orderBy: { id: "asc" } },
+  jawaban_siswa: {
+    include: {
+      pertanyaan: { select: { nomor_urut: true, teks: true, kategori_asesmen_id: true, tes_skrining: TES } },
+      opsi_jawaban: { select: { label: true, teks: true, skor: true } }
+    }
+  }
+};
+
+/**
+ * @param {object} db
+ * @param {number} sekolahId
+ * @param {number} hasilId
+ */
+export async function getDetailHasil(db, sekolahId, hasilId) {
+  const h = await db.hasil_skrining.findFirst({
+    where: { id: hasilId, sesi_skrining: { sekolah_id: sekolahId } },
+    include: INCLUDE_DETAIL_HASIL
+  });
+  if (!h) throw AppError.notFound("Hasil skrining tidak ditemukan.");
+
+  return formatDetailHasil(h, { sertakanResponden: true, sertakanRekomendasi: true });
 }

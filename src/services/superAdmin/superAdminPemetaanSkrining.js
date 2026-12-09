@@ -5,6 +5,8 @@
  */
 
 import AppError from "../../utils/appError.js";
+import { catatAktivitasTesDiperbarui } from "./activityLog.js";
+import { resolveNilaiPemicuYaTidak } from "./superAdminPenilaianSkrining.js";
 
 /**
  * Memastikan tes skrining ada dan bertipe Level 1.
@@ -166,7 +168,7 @@ export async function getDaftarPemetaan(db, tesId, query = {}) {
       (q) => q.kategori_asesmen_id === k.id && q.tipe_jawaban === "ya_tidak"
     );
     const kondisi_pemicu = hasYaTidak
-      ? "Ya, Tidak Tahu"
+      ? resolveNilaiPemicuYaTidak(k.nilai_pemicu, [], k.ambang_batas).join(", ")
       : k.ambang_batas !== undefined
         ? `>= ${k.ambang_batas}`
         : "-";
@@ -469,6 +471,8 @@ export async function updatePemetaan(db, tesId, items) {
   });
 
   // 5. Ambil data hasil pembaruan
+  await catatAktivitasTesDiperbarui(db, tesId);
+
   const updatedDomains = await db.kategori_asesmen.findMany({
     where: { id: { in: items.map((i) => i.kategori_id) } },
     include: {

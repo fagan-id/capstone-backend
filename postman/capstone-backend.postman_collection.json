@@ -100,6 +100,24 @@
       "value": "",
       "type": "string",
       "description": "Id rentang skor Level 2. Terisi otomatis oleh Konfigurasi Penilaian/Tambah Rentang."
+    },
+    {
+      "key": "sesi_id",
+      "value": "",
+      "type": "string",
+      "description": "Id sesi skrining sekolah. Terisi otomatis oleh Daftar Sesi Sekolah."
+    },
+    {
+      "key": "province_id",
+      "value": "34",
+      "type": "string",
+      "description": "Id provinsi untuk dropdown wilayah bertingkat (default 34: DI Yogyakarta)."
+    },
+    {
+      "key": "regency_id",
+      "value": "3404",
+      "type": "string",
+      "description": "Id kabupaten/kota untuk dropdown wilayah bertingkat (default 3404: Sleman)."
     }
   ],
   "item": [
@@ -218,6 +236,134 @@
               ]
             },
             "description": "Menghapus cookie `token`.\n\nCatatan: JWT bersifat stateless, jadi token yang sudah dipegang klien tetap sah sampai kedaluwarsa. Endpoint ini hanya membersihkan cookie."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Referensi Wilayah",
+      "description": "Endpoint wilayah administratif Indonesia (dropdown bertingkat Provinsi → Kabupaten/Kota → Kecamatan) untuk form Tambah/Edit Sekolah.",
+      "item": [
+        {
+          "name": "Daftar Provinsi",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (pm.response.code === 200 && Array.isArray(body.data) && body.data.length > 0) {",
+                  "  pm.collectionVariables.set(\"province_id\", String(body.data[0].id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/regions/provinces",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "regions",
+                "provinces"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Filter nama provinsi (opsional).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Mengambil daftar seluruh provinsi di Indonesia."
+          },
+          "response": []
+        },
+        {
+          "name": "Daftar Kabupaten/Kota",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (pm.response.code === 200 && Array.isArray(body.data) && body.data.length > 0) {",
+                  "  pm.collectionVariables.set(\"regency_id\", String(body.data[0].id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/regions/regencies?provinceId={{province_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "regions",
+                "regencies"
+              ],
+              "query": [
+                {
+                  "key": "provinceId",
+                  "value": "{{province_id}}",
+                  "description": "ID provinsi (wajib)."
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Filter nama kabupaten/kota (opsional).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Mengambil daftar kabupaten/kota berdasarkan `provinceId`."
+          },
+          "response": []
+        },
+        {
+          "name": "Daftar Kecamatan",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/regions/districts?regencyId={{regency_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "regions",
+                "districts"
+              ],
+              "query": [
+                {
+                  "key": "regencyId",
+                  "value": "{{regency_id}}",
+                  "description": "ID kabupaten/kota (wajib)."
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Filter nama kecamatan (opsional).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Mengambil daftar kecamatan berdasarkan `regencyId`."
           },
           "response": []
         }
@@ -639,7 +785,75 @@
                     }
                   ]
                 },
-                "description": "Statistik KPI (total sekolah, sekolah aktif, sesi aktif, total siswa) dan feed aktivitas terbaru berpaginasi.\n\n**Query:**\n\n| Param | Aturan |\n|---|---|\n| `page` | bilangan bulat > 0, default `1` |\n| `limit` | bilangan bulat > 0, default `5`, maksimal `50` |\n| `kategori` | `semua`, `sekolah`, `tes`, atau `sesi` |\n\nBerbeda dengan endpoint daftar lain, `page`/`limit` yang tidak valid **ditolak** (400), bukan dikembalikan ke default.\n\n**Respons 200:** semuanya **di dalam** `data`: `statistik`, `kpi_cards[]`, `aktivitas_terbaru[]`, dan `pagination` (`page`, `limit`, `total_items`, `total_pages`). `statistik` dan `kpi_cards` selalu global; filter hanya memengaruhi feed aktivitas.\n\n**Error:** `400` page/limit bukan bilangan bulat positif, kategori di luar daftar. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`.\n\nPesan error `kategori`: \"Kategori filter '<nilai>' tidak valid. Pilihan: semua, sekolah, tes, sesi.\"\n\nLogout tidak ada di sini; gunakan *Autentikasi → Logout* (`POST /api/auth/logout`)."
+                "description": "Statistik KPI (total sekolah, sekolah aktif, sesi aktif, total siswa) dan feed aktivitas terbaru berpaginasi (dari tabel `activity_logs`).\n\n**Query:**\n\n| Param | Aturan |\n|---|---|\n| `page` | bilangan bulat > 0, default `1` |\n| `limit` | bilangan bulat > 0, default `5`, maksimal `50` |\n| `kategori` | `semua`, `sekolah`, `tes`, atau `sesi` |\n\nBerbeda dengan endpoint daftar lain, `page`/`limit` yang tidak valid **ditolak** (400), bukan dikembalikan ke default.\n\n**Respons 200:** semuanya **di dalam** `data`: `statistik`, `kpi_cards[]`, `aktivitas_terbaru[]`, dan `pagination` (`page`, `limit`, `total_items`, `total_pages`). `statistik` dan `kpi_cards` selalu global; filter hanya memengaruhi feed aktivitas.\n\n**Error:** `400` page/limit bukan bilangan bulat positif, kategori di luar daftar. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`.\n\nPesan error `kategori`: \"Kategori filter '<nilai>' tidak valid. Pilihan: semua, sekolah, tes, sesi.\"\n\nLogout tidak ada di sini; gunakan *Autentikasi → Logout* (`POST /api/auth/logout`)."
+              },
+              "response": []
+            },
+            {
+              "name": "Statistik Dashboard",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{auth_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/super-admin/dashboard/stats",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "super-admin",
+                    "dashboard",
+                    "stats"
+                  ]
+                },
+                "description": "Mengambil ringkasan statistik KPI Dashboard Super Admin (`statistik` dan `kpi_cards[]`)."
+              },
+              "response": []
+            },
+            {
+              "name": "Aktivitas Terbaru",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{auth_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/super-admin/dashboard/activities?page=1&limit=5",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "super-admin",
+                    "dashboard",
+                    "activities"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "5"
+                    },
+                    {
+                      "key": "kategori",
+                      "value": "",
+                      "description": "semua | sekolah | tes | sesi",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Mengambil feed aktivitas terbaru berpaginasi dari tabel `activity_logs`."
               },
               "response": []
             }
@@ -647,7 +861,7 @@
         },
         {
           "name": "Kelola Sekolah",
-          "description": "CRU sekolah beserta akun admin sekolah. Hapus sengaja tidak diizinkan (405).",
+          "description": "CRUD sekolah beserta akun admin sekolah, serta monitoring sesi & hasil skrining (read-only) dan ekspor massal.",
           "item": [
             {
               "name": "Daftar Sekolah",
@@ -743,7 +957,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"nama\": \"SD Negeri Contoh 2\",\n  \"email\": \"sdn-contoh2@demo.test\",\n  \"password\": \"rahasia123\",\n  \"aktif\": true,\n  \"npsn\": \"20100002\",\n  \"username\": \"sdn_contoh2\",\n  \"alamat\": \"Jl. Pendidikan No. 2\",\n  \"kontak_telepon\": \"0215550002\"\n}"
+                  "raw": "{\n  \"nama\": \"SD Negeri Contoh 2\",\n  \"npsn\": \"20100002\",\n  \"alamat\": \"Jl. Pendidikan No. 2\",\n  \"provinsi\": \"Jawa Barat\",\n  \"kabupaten_kota\": \"Kota Bandung\",\n  \"kecamatan\": \"Coblong\",\n  \"email\": \"sdn-contoh2@demo.test\",\n  \"password\": \"rahasia123\",\n  \"username\": \"sdn_contoh2\",\n  \"kontak_telepon\": \"0215550002\",\n  \"aktif\": true\n}"
                 },
                 "url": {
                   "raw": "{{base_url}}/api/super-admin/sekolah",
@@ -756,7 +970,7 @@
                     "sekolah"
                   ]
                 },
-                "description": "Membuat sekolah sekaligus akun admin sekolah.\n\n**Body:**\n\n| Field | Wajib | Aturan |\n|---|---|---|\n| `nama` | ya | 3-150 karakter |\n| `email` | ya | format email, maks 191, disimpan huruf kecil |\n| `password` | ya | minimal 6 karakter |\n| `aktif` | tidak | default `true`; boolean, atau string `\"true\"`/`\"false\"`/`\"1\"`/`\"0\"`. Nilai lain ditolak 400 |\n| `npsn` | tidak | tepat 8 digit angka; **bila kosong, server membuat NPSN acak** |\n| `username` | tidak | 3-50 huruf/angka/`_`/`-`, tanpa `@`; bila kosong dibuat dari email/nama |\n| `alamat` | tidak | maks 255 |\n| `kontak_telepon` | tidak | maks 20 |\n\n**Respons 201:** objek sekolah. Script menyimpan `data.id` ke `sekolah_id`.\n\n**Error:** `400` validasi. `409` email sudah terdaftar (termasuk email Super Admin), NPSN atau username sudah dipakai. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
+                "description": "Membuat sekolah sekaligus akun admin sekolah.\n\n**Body:**\n\n| Field | Wajib | Aturan |\n|---|---|---|\n| `nama` | ya | 3-150 karakter |\n| `npsn` | ya | tepat 8 digit angka |\n| `alamat` | ya | maks 255 |\n| `provinsi` | ya | maks 100 |\n| `kabupaten_kota` | ya | maks 100; field JSON bisa `kabupaten_kota` atau `kabupatenKota` |\n| `kecamatan` | ya | maks 100 |\n| `email` | ya | format email, maks 191, disimpan huruf kecil |\n| `password` | ya | minimal 6 karakter |\n| `aktif` | tidak | default `true`; boolean, atau string `\"true\"`/`\"false\"`/`\"1\"`/`\"0\"`. Nilai lain ditolak 400 |\n| `username` | tidak | 3-50 huruf/angka/`_`/`-`, tanpa `@`; bila kosong dibuat dari email/nama |\n| `kontak_telepon` | tidak | maks 20 |\n\n**Respons 201:** objek sekolah. Script menyimpan `data.id` ke `sekolah_id`.\n\n**Error:** `400` validasi. `409` email sudah terdaftar (termasuk email Super Admin), NPSN atau username sudah dipakai. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
               },
               "response": [],
               "event": [
@@ -817,7 +1031,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"nama\": \"SD Negeri Contoh 2 (revisi)\",\n  \"aktif\": false\n}"
+                  "raw": "{\n  \"nama\": \"SD Negeri Contoh 2 (revisi)\",\n  \"provinsi\": \"Jawa Barat\",\n  \"kabupaten_kota\": \"Kota Bandung\",\n  \"kecamatan\": \"Sukasari\",\n  \"aktif\": false\n}"
                 },
                 "url": {
                   "raw": "{{base_url}}/api/super-admin/sekolah/{{sekolah_id}}",
@@ -831,7 +1045,7 @@
                     "{{sekolah_id}}"
                   ]
                 },
-                "description": "Pembaruan sebagian; `PUT` memakai handler yang sama. Field yang tidak dikirim tidak berubah.\n\nField sama dengan Tambah Sekolah, semuanya opsional. `password` kosong berarti password lama dipertahankan. `alamat`/`kontak_telepon` bernilai `null` atau kosong akan dikosongkan.\n\n**Error:** `400` validasi, `404` sekolah tidak ada, `409` email/NPSN/username bentrok. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`.\n\nCatatan: menonaktifkan sekolah tidak mencabut JWT yang sudah terbit.\n\nPesan khusus update: `400` \"Password baru minimal 6 karakter.\", `409` \"Email sudah digunakan oleh sekolah lain.\""
+                "description": "Pembaruan sebagian; `PUT` memakai handler yang sama. Field yang tidak dikirim tidak berubah.\n\nField yang bisa diubah: `nama`, `npsn`, `alamat`, `provinsi`, `kabupaten_kota`/`kabupatenKota`, `kecamatan`, `email`, `password`, `aktif`, `username`, `kontak_telepon`. Semua opsional.\n\n`password` kosong berarti password lama dipertahankan.\n\nCatatan: `alamat`, `provinsi`, `kabupaten_kota`, dan `kecamatan` bila dikirim tidak boleh kosong.\n\n**Error:** `400` validasi, `404` sekolah tidak ada, `409` email/NPSN/username bentrok. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
               },
               "response": []
             },
@@ -851,7 +1065,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"nama\": \"SD Negeri Contoh 2\",\n  \"email\": \"sdn-contoh2@demo.test\",\n  \"password\": \"\",\n  \"aktif\": true\n}"
+                  "raw": "{\n  \"nama\": \"SD Negeri Contoh 2\",\n  \"npsn\": \"20100002\",\n  \"alamat\": \"Jl. Pendidikan No. 2\",\n  \"provinsi\": \"Jawa Barat\",\n  \"kabupaten_kota\": \"Kota Bandung\",\n  \"kecamatan\": \"Coblong\",\n  \"email\": \"sdn-contoh2@demo.test\",\n  \"password\": \"\",\n  \"kontak_telepon\": \"0215550002\",\n  \"aktif\": true\n}"
                 },
                 "url": {
                   "raw": "{{base_url}}/api/super-admin/sekolah/{{sekolah_id}}",
@@ -870,7 +1084,7 @@
               "response": []
             },
             {
-              "name": "Hapus Sekolah (Ditolak)",
+              "name": "Hapus Sekolah",
               "request": {
                 "method": "DELETE",
                 "header": [
@@ -891,7 +1105,250 @@
                     "{{sekolah_id}}"
                   ]
                 },
-                "description": "Selalu `405` \"Operasi hapus sekolah tidak diizinkan.\". Nonaktifkan lewat Perbarui Sekolah dengan `aktif: false`."
+                "description": "Menghapus permanen data sekolah beserta seluruh data terkaitnya (kelas, siswa, sesi skrining, dan hasil) dalam satu transaksi."
+              },
+              "response": []
+            },
+            {
+              "name": "Daftar Sesi Sekolah",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (pm.response.code === 200 && body.data && Array.isArray(body.data.items) && body.data.items.length > 0) {",
+                      "  pm.collectionVariables.set(\"sesi_id\", String(body.data.items[0].id));",
+                      "  console.log(\"sesi_id:\", body.data.items[0].id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{auth_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/super-admin/sekolah/{{sekolah_id}}/sesi?page=1&limit=10",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "super-admin",
+                    "sekolah",
+                    "{{sekolah_id}}",
+                    "sesi"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    },
+                    {
+                      "key": "status",
+                      "value": "",
+                      "description": "menunggu | aktif | selesai",
+                      "disabled": true
+                    },
+                    {
+                      "key": "search",
+                      "value": "",
+                      "description": "Cari nama atau kode sesi.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "sortBy",
+                      "value": "tanggal_pelaksanaan",
+                      "description": "tanggal_pelaksanaan | tanggal | created_at | nama",
+                      "disabled": true
+                    },
+                    {
+                      "key": "sortOrder",
+                      "value": "desc",
+                      "description": "asc | desc",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Mengambil daftar sesi skrining milik sekolah tertentu. Script menyimpan `items[0].id` ke `sesi_id`."
+              },
+              "response": []
+            },
+            {
+              "name": "Detail Sesi & Daftar Siswa",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (pm.response.code === 200 && body.data && Array.isArray(body.data.items) && body.data.items.length > 0) {",
+                      "  pm.collectionVariables.set(\"siswa_id\", String(body.data.items[0].siswa.id));",
+                      "  console.log(\"siswa_id:\", body.data.items[0].siswa.id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{auth_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/super-admin/sekolah/{{sekolah_id}}/sesi/{{sesi_id}}?page=1&limit=10",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "super-admin",
+                    "sekolah",
+                    "{{sekolah_id}}",
+                    "sesi",
+                    "{{sesi_id}}"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    },
+                    {
+                      "key": "status",
+                      "value": "",
+                      "description": "selesai | belum_selesai",
+                      "disabled": true
+                    },
+                    {
+                      "key": "tahap",
+                      "value": "",
+                      "description": "level_1 | level_2 | selesai | perlu_tindak_lanjut | tidak_perlu_tindak_lanjut",
+                      "disabled": true
+                    },
+                    {
+                      "key": "kelas_id",
+                      "value": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "search",
+                      "value": "",
+                      "description": "Nama atau NISN siswa.",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Mengambil ringkasan kartu Level 1 & Level 2 serta daftar siswa peserta sesi dengan filter tahap dan kelas (read-only)."
+              },
+              "response": []
+            },
+            {
+              "name": "Detail Hasil Siswa (Read-Only)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{auth_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/super-admin/sekolah/{{sekolah_id}}/sesi/{{sesi_id}}/siswa/{{siswa_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "super-admin",
+                    "sekolah",
+                    "{{sekolah_id}}",
+                    "sesi",
+                    "{{sesi_id}}",
+                    "siswa",
+                    "{{siswa_id}}"
+                  ]
+                },
+                "description": "Detail hasil skrining siswa per domain dan per soal untuk Super Admin (read-only, tanpa info orang tua dan tanpa rekomendasi)."
+              },
+              "response": []
+            },
+            {
+              "name": "Akhiri Sesi Sekolah",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{auth_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/super-admin/sesi/{{sesi_id}}/akhiri",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "super-admin",
+                    "sesi",
+                    "{{sesi_id}}",
+                    "akhiri"
+                  ]
+                },
+                "description": "Mengakhiri sesi skrining sekolah mana pun (`aktif` → `selesai`)."
+              },
+              "response": []
+            },
+            {
+              "name": "Ekspor Massal Hasil Skrining",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{auth_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionIds\": [{{sesi_id}}],\n  \"format\": \"csv\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/super-admin/hasil/export",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "super-admin",
+                    "hasil",
+                    "export"
+                  ]
+                },
+                "description": "Ekspor massal hasil skrining dari satu atau beberapa sesi dalam format `csv` (default) atau `json`, tanpa data orang tua maupun rekomendasi."
               },
               "response": []
             }
@@ -1158,7 +1615,7 @@
                     "{{tes_l2_id}}"
                   ]
                 },
-                "description": "**Hapus permanen** beserta pertanyaan, opsi jawaban, dan rentang penilaiannya.\n\nDitolak (`400`) bila tes sudah punya hasil skrining siswa atau salah satu pertanyaannya sudah dijawab. `404` tes tidak ada. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
+                "description": "**Hapus permanen** beserta seluruh data terkaitnya secara cascade (pertanyaan, opsi jawaban, rentang penilaian, tabel konversi, sesi, dan riwayat hasil). `404` tes tidak ada. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
               },
               "response": []
             }
@@ -1309,7 +1766,7 @@
                     "pertanyaan"
                   ]
                 },
-                "description": "**Body:**\n\n| Field | Wajib | Aturan |\n|---|---|---|\n| `teks` | ya | minimal 3 karakter (alias `pertanyaan`) |\n| `kalimat_pengantar` | tidak | |\n| `kategori_asesmen_id` | Level 1: ya | Level 2 otomatis memakai domain tes |\n| `tipe_jawaban` | tidak | `skala` (default) atau `ya_tidak` |\n| `nomor_urut` | tidak | bila kosong = nomor terakhir + 1 |\n| `aktif` | tidak | default `true` |\n| `url_gambar` | tidak | maks 255 |\n| `opsi_jawaban` | ya | minimal 2 opsi: `label` (maks 10), `teks` (maks 255), `skor` (0-255), `urutan` unik, `penjelasan`, `url_gambar` |\n| `kondisi_pemicu` | tidak | `{ pemicu_pertanyaan_id, pemicu_opsi_id, operator: \"eq\" \\| \"gte\", nilai }`; pertanyaan hanya tampil bila kondisi terpenuhi |\n\n**Respons 201:** objek pertanyaan. Script menyimpan `data.id` ke `sa_pertanyaan_id`.\n\n**Error:** `400` validasi, pemicu beda tes, atau siklus percabangan. `404` tes tidak ada. `409` nomor urut sudah dipakai. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
+                "description": "**Body:**\n\n| Field | Wajib | Aturan |\n|---|---|---|\n| `teks` | ya | minimal 3 karakter (alias `pertanyaan`) |\n| `kalimat_pengantar` | tidak | |\n| `kategori_asesmen_id` | Level 1: ya | Level 2 otomatis memakai domain tes |\n| `tipe_jawaban` | tidak | `skala` (default) atau `ya_tidak` |\n| `nomor_urut` | tidak | bila kosong = nomor terakhir + 1 |\n| `aktif` | tidak | default `true` |\n| `url_gambar` | tidak | maks 255 |\n| `opsi_jawaban` | ya | minimal 2 opsi: `label` (maks 10), `teks` (maks 255), `skor` (`0-255` atau `null` untuk opsi seperti \"Tidak tahu\"), `urutan` unik, `penjelasan`, `url_gambar` |\n| `kondisi_pemicu` | tidak | `{ pemicu_pertanyaan_id, pemicu_opsi_id, operator: \"eq\" \\| \"gte\", nilai }`; pertanyaan hanya tampil bila kondisi terpenuhi |\n\n**Respons 201:** objek pertanyaan. Script menyimpan `data.id` ke `sa_pertanyaan_id`.\n\n**Error:** `400` validasi, pemicu beda tes, atau siklus percabangan. `404` tes tidak ada. `409` nomor urut sudah dipakai. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
               },
               "response": [],
               "event": [
@@ -1679,7 +2136,7 @@
                     "{{kategori_id}}"
                   ]
                 },
-                "description": "Hanya untuk tes Level 1; `PUT` sama. `aturanId` = id domain.\n\n**Body (minimal satu):**\n\n| Field | Aturan |\n|---|---|\n| `ambang_batas` | bilangan bulat 0-255 |\n| `operator` | `>=`, `>`, `=`, `==`, `in` (`gte`→`>=`, `eq`→`=`) |\n| `kondisi_pemicu` | teks seperti `\">= 2\"`; angkanya dipakai sebagai ambang bila `ambang_batas` tidak dikirim |\n| `nilai_pemicu` | array dari `Ya`, `Tidak`, `Tidak Tahu` untuk butir ya/tidak |\n\n**Error:** `400` validasi atau domain di luar tes ini, `404` tes/domain tidak ada. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
+                "description": "Hanya untuk tes Level 1; `PUT` sama. `aturanId` = id domain.\n\n**Body (minimal satu):**\n\n| Field | Aturan |\n|---|---|\n| `ambang_batas` | bilangan bulat 0-255 |\n| `operator` | `>=`, `>`, `=`, `==`, `in` (`gte`→`>=`, `eq`→`=`) |\n| `kondisi_pemicu` | teks seperti `\">= 2\"`; angkanya dipakai sebagai ambang bila `ambang_batas` tidak dikirim |\n| `nilai_pemicu` | array dinamis dari `Ya`, `Tidak`, `Tidak Tahu` untuk butir ya/tidak (disimpan di DB dan dipakai langsung untuk `kondisi_pemicu` & evaluasi skor) |\n\n**Error:** `400` validasi atau domain di luar tes ini, `404` tes/domain tidak ada. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
               },
               "response": []
             },

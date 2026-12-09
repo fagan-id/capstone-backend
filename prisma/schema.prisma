@@ -115,6 +115,8 @@ model kategori_asesmen {
   id                         Int      @id @default(autoincrement())
   nama                       String   @db.VarChar(100)
   ambang_batas               Int      @db.UnsignedTinyInt
+  // Daftar teks opsi pemicu untuk domain ya_tidak (JSON array string, misal '["Ya","Tidak Tahu"]').
+  nilai_pemicu               String?  @db.VarChar(100)
   tes_skrining_id            Int?
   deskripsi                  String?  @db.Text
   rekomendasi                String?  @db.Text
@@ -354,4 +356,19 @@ model konversi_t_score {
   tes_skrining tes_skrining @relation(fields: [tes_skrining_id], references: [id], onDelete: Restrict)
 
   @@unique([tes_skrining_id, skor_mentah])
+}
+
+/// Log aktivitas platform untuk feed Dashboard Super Admin.
+model activity_logs {
+  id          Int      @id @default(autoincrement())
+  kategori    String   @db.VarChar(30)
+  aktivitas   String   @db.VarChar(150)
+  detail      String   @db.VarChar(255)
+  status      String   @db.VarChar(50)
+  badge_color String   @db.VarChar(20)
+  entitas_id  Int?
+  created_at  DateTime @default(now())
+
+  @@index([kategori, created_at])
+  @@index([created_at])
 }

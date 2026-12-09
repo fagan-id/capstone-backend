@@ -1,6 +1,7 @@
 /**
- * Rute API Kelola Sekolah untuk Super Admin.
- * Endpoint CRU (Create, Read, Update) tanpa Delete, dilindungi autentikasi Super Admin.
+ * Rute API Kelola Sekolah & Monitoring Sesi/Hasil untuk Super Admin.
+ * Endpoint CRUD Sekolah + daftar sesi, detail sesi, dan detail siswa (read-only),
+ * dilindungi autentikasi Super Admin.
  */
 
 import { Router } from "express";
@@ -10,8 +11,13 @@ import {
   getDetailSekolah,
   tambahSekolah,
   updateSekolah,
-  hapusSekolahDilarang
+  hapusSekolah
 } from "../../controllers/superAdmin/superAdminKelolaSekolah.js";
+import {
+  getDaftarSesiSekolah,
+  getDetailSesiSekolah,
+  getDetailSiswaSesi
+} from "../../controllers/superAdmin/superAdminMonitoringHasil.js";
 
 const router = Router();
 
@@ -21,18 +27,25 @@ router.use(verifyToken, authorizeRoles("SUPER_ADMIN"));
 // 1. Ambil daftar sekolah (dengan filter status, pencarian, sort, paginasi)
 router.get("/", getDaftarSekolah);
 
-// 2. Ambil detail satu sekolah
+// 2. Monitoring sesi & hasil siswa per sekolah (read-only)
+router.get("/:id/sesi", getDaftarSesiSekolah);
+router.get("/:id/sessions", getDaftarSesiSekolah);
+router.get("/:id/sesi/:sessionId", getDetailSesiSekolah);
+router.get("/:id/sessions/:sessionId", getDetailSesiSekolah);
+router.get("/:id/sesi/:sessionId/siswa/:studentId", getDetailSiswaSesi);
+router.get("/:id/sessions/:sessionId/students/:studentId", getDetailSiswaSesi);
+
+// 3. Ambil detail satu sekolah
 router.get("/:id", getDetailSekolah);
 
-// 3. Tambah sekolah baru (Nama, Email, Password, Status)
+// 4. Tambah sekolah baru
 router.post("/", tambahSekolah);
 
-// 4. Perbarui data sekolah (Nama, Email, Password Baru opsional, Status)
+// 5. Perbarui data sekolah
 router.put("/:id", updateSekolah);
 router.patch("/:id", updateSekolah);
 
-// 5. Penolakan eksplisit untuk operasi DELETE (CRU tanpa Delete)
-router.delete("/", hapusSekolahDilarang);
-router.delete("/:id", hapusSekolahDilarang);
+// 6. Hapus sekolah beserta data terkaitnya
+router.delete("/:id", hapusSekolah);
 
 export default router;
