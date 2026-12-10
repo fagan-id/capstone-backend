@@ -110,14 +110,31 @@ Data yang sudah dipakai skrining tidak bisa dihapus agar riwayat hasil anak tida
 | `npm test` | Menjalankan seluruh test di `tests/` (`node:test` melalui `tsx`); test `tests/db` butuh MySQL menyala |
 | `npm run test:db` | Menjalankan test database saja; setiap test di-rollback |
 | `npm run test:screening` | Menjalankan test alur percabangan skrining saja |
+| `npm run test:e2e` | Pengujian end-to-end dengan Playwright ke server dan database dev sungguhan, lalu membuat laporan `docs/laporan-e2e.pdf` (lihat [Pengujian E2E](#pengujian-e2e)) |
 | `npm run db:generate` | Membuat ulang Prisma Client |
 | `npm run db:migrate` | Membuat dan menjalankan migrasi Prisma |
 | `npm run db:seed` | Mengisi akun demo; aman dijalankan berulang |
 | `npm run docker:up` | Menyalakan container MySQL dan phpMyAdmin |
 | `npm run docker:down` | Mematikan container (data tetap tersimpan) |
 
+## Pengujian E2E
+
+`npm run test:e2e` menjalankan 6 file pengujian (16 skenario) dengan Playwright (API testing, tanpa browser): sistem dan login, Super Admin, data sekolah, sesi dan pengisian orang tua sampai Level 2, hasil dan ekspor sekolah, serta monitoring Super Admin. File-file itu berurutan dan saling bergantung (file 04-06 memakai data buatan file 03-04), jadi jalankan seluruh suite, bukan satu file saja. Hasilnya disusun menjadi `docs/laporan-e2e.pdf` untuk laporan; PDF tetap dibuat walau ada test yang gagal, dan exit code mengikuti hasil Playwright.
+
+**Database dev dikosongkan.** Sebelum dan sesudah pengujian, script menjalankan `npx prisma migrate reset --force` lalu `npm run db:seed`. Semua data di database dev (`DB_NAME`) hilang dan diganti data seed. Backup dulu bila ada data yang perlu disimpan.
+
+Syarat:
+- MySQL menyala, dan user database punya hak DROP/CREATE.
+- `SEED_PASSWORD` terisi di `.env` (test langsung gagal dengan pesan jelas bila kosong). File `.env` wajib ada; tanpa itu config Playwright gagal dimuat.
+- Port server (`PORT` di `.env`, bawaan 5000) kosong. Matikan `npm run dev` dulu; Playwright menyalakan servernya sendiri dengan `npm start`.
+- Jangan dijalankan bersamaan dengan `npm test`, karena keduanya memakai database yang sama.
+
+Bila perintah ini dijalankan oleh agen AI (Claude Code, OpenCode, Cursor, dll.), Prisma menolak `migrate reset` sampai pengguna memberi persetujuan eksplisit lewat variabel `PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION`. Dari terminal biasa tidak perlu apa-apa.
+
+Hasil mentah Playwright ada di `e2e-results/hasil.json` (di-gitignore). Spesifikasi skenario: `docs/superpowers/specs/2026-12-10-e2e-playwright-design.md`.
+
 ## Dokumentasi & Pengujian API
 
 - Referensi endpoint lengkap: [docs/api.md](docs/api.md).
-- Keputusan desain, spesifikasi, dan rencana kerja ada di `docs/superpowers/`. Laporan test API otomatis: `docs/laporan-test-api-otomatis.pdf`.
+- Keputusan desain, spesifikasi, dan rencana kerja ada di `docs/superpowers/`. Laporan pengujian E2E: `docs/laporan-e2e.pdf` (dibuat oleh `npm run test:e2e`); laporan lama dari Farhan: `docs/laporan-test-api-otomatis.pdf`.
 - Koleksi Postman (bisa diimpor ke Hoppscotch) ada di folder `postman/` (lihat [panduan Postman](postman/README.md)).
