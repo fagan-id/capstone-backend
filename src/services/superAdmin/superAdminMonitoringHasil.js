@@ -92,7 +92,7 @@ export async function getDaftarSesiSekolah(db, sekolahId, {
     take: limit
   });
 
-  const selesai = items.length && typeof db.hasil_skrining?.groupBy === "function"
+  const selesai = items.length
     ? await db.hasil_skrining.groupBy({
         by: ["sesi_skrining_id"],
         where: { sesi_skrining_id: { in: items.map((s) => s.id) }, selesai: true },
@@ -355,8 +355,11 @@ export async function eksporHasilMassal(db, { sessionIds, schoolId, format = "cs
     select: { id: true }
   });
 
-  if (sesiDitemukan.length === 0) {
-    throw AppError.notFound("Sesi skrining yang dipilih tidak ditemukan.");
+  // Sama seperti ekspor sekolah: satu ID yang salah menggagalkan ekspor, agar data tidak hilang diam-diam.
+  if (sesiDitemukan.length !== sessionIds.length) {
+    const ada = new Set(sesiDitemukan.map((s) => s.id));
+    const hilang = sessionIds.filter((id) => !ada.has(id));
+    throw AppError.notFound(`Sesi skrining tidak ditemukan: ${hilang.join(", ")}.`);
   }
 
   const validSesiIds = sesiDitemukan.map((s) => s.id);
@@ -404,14 +407,15 @@ export async function eksporHasilMassal(db, { sessionIds, schoolId, format = "cs
       .map((t) => `${t.tes_skrining.nama}: ${t.kategori_hasil || (t.selesai ? `Skor ${t.total_skor}` : "Belum selesai")}`);
 
     return {
-      sekolah: h.sesi_skrining.sekolah?.nama ?? "-",
-      npsn: h.sesi_skrining.sekolah?.npsn ?? "-",
+      // Kosong, bukan "-": pengaman formula CSV mengubah "-" menjadi "'-".
+      sekolah: h.sesi_skrining.sekolah?.nama ?? "",
+      npsn: h.sesi_skrining.sekolah?.npsn ?? "",
       sesi: h.sesi_skrining.nama,
       kode_sesi: h.sesi_skrining.kode,
       tanggal_pelaksanaan: tanggalIso(h.sesi_skrining.tanggal_pelaksanaan),
       nisn: h.siswa.nisn,
       nama_siswa: h.siswa.nama,
-      kelas: h.siswa.kelas?.nama ?? "-",
+      kelas: h.siswa.kelas?.nama ?? "",
       status: h.selesai ? "Selesai" : "Belum Selesai",
       perlu_tindak_lanjut: tindak === null ? "Belum Dinilai" : tindak ? "Ya" : "Tidak",
       domain_terindikasi: domainTerindikasi,

@@ -1,0 +1,102 @@
+{
+  "config": { "version": "1.65.2", "workers": 1 },
+  "suites": [
+    {
+      "title": "01-contoh.spec.js",
+      "file": "01-contoh.spec.js",
+      "specs": [],
+      "suites": [
+        {
+          "title": "01 Contoh",
+          "file": "01-contoh.spec.js",
+          "specs": [],
+          "suites": [
+            {
+              "title": "bagian dalam",
+              "file": "01-contoh.spec.js",
+              "specs": [
+                {
+                  "title": "health dan login",
+                  "ok": true,
+                  "file": "01-contoh.spec.js",
+                  "tests": [
+                    {
+                      "expectedStatus": "passed",
+                      "results": [
+                        {
+                          "status": "passed",
+                          "duration": 120,
+                          "errors": [],
+                          "retry": 0,
+                          "steps": [
+                            { "title": "GET /api/health: server hidup", "duration": 20 },
+                            { "title": "POST /api/auth/login: Super Admin", "duration": 90 }
+                          ]
+                        }
+                      ],
+                      "status": "expected"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "02-gagal.spec.js",
+      "file": "02-gagal.spec.js",
+      "specs": [],
+      "suites": [
+        {
+          "title": "02 Gagal",
+          "file": "02-gagal.spec.js",
+          "specs": [
+            {
+              "title": "dashboard rusak",
+              "ok": false,
+              "file": "02-gagal.spec.js",
+              "tests": [
+                {
+                  "expectedStatus": "passed",
+                  "results": [
+                    {
+                      "status": "failed",
+                      "duration": 45,
+                      "errors": [{ "message": "expected 200, got 500" }],
+                      "error": { "message": "expected 200, got 500" },
+                      "retry": 0,
+                      "steps": [
+                        {
+                          "title": "GET /api/super-admin/dashboard: 4 kartu KPI",
+                          "duration": 30,
+                          "error": { "message": "expected 200, got 500", "stack": "Error: expected 200, got 500\n    at e2e/02-gagal.spec.js:10:5" }
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ]
+            },
+            {
+              "title": "langkah sesudahnya",
+              "ok": true,
+              "file": "02-gagal.spec.js",
+              "tests": [
+                {
+                  "expectedStatus": "skipped",
+                  "results": [{ "status": "skipped", "duration": 0, "errors": [], "retry": 0, "steps": [] }],
+                  "status": "skipped"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": { "startTime": "2026-12-10T13:11:55.377Z", "duration": 300.5, "expected": 1, "skipped": 1, "unexpected": 1, "flaky": 0 }
+}

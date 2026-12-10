@@ -419,49 +419,39 @@ export async function updateSekolah(db, id, data) {
 }
 
 /**
- * Menghapus data sekolah beserta seluruh data terkait (kelas, siswa, sesi, hasil) secara atomik.
+ * Menghapus sekolah yang belum pernah membuat sesi skrining, beserta kelas dan siswanya.
+ * Sekolah yang sudah punya sesi ditolak 409 agar riwayat hasil skrining tidak hilang; nonaktifkan sebagai gantinya.
+ * Tanpa sesi tidak mungkin ada hasil_skrining, sehingga siswa aman dihapus.
  *
- * @param {object} db Prisma client / transaction
+ * @param {object} db Prisma client
  * @param {number} id ID sekolah
  */
 export async function hapusSekolah(db, id) {
-  const existing = await db.sekolah.findUnique({ where: { id } });
+  const existing = await db.sekolah.findUnique({
+    where: { id },
+    include: { _count: { select: { sesi_skrining: true } } }
+  });
   if (!existing) {
     throw AppError.notFound("Data sekolah tidak ditemukan.");
   }
+  if (existing._count.sesi_skrining > 0) {
+    throw AppError.conflict(
+      "Sekolah tidak dapat dihapus karena sudah memiliki sesi skrining. Nonaktifkan sekolah sebagai gantinya."
+    );
+  }
 
-  const eksekusi = async (tx) => {
-    const sesiFilter = { sesi_skrining: { sekolah_id: id } };
-
-    if (tx.jawaban_siswa && typeof tx.jawaban_siswa.deleteMany === "function") {
-      await tx.jawaban_siswa.deleteMany({ where: { hasil_skrining: sesiFilter } });
-    }
-    if (tx.hasil_kategori && typeof tx.hasil_kategori.deleteMany === "function") {
-      await tx.hasil_kategori.deleteMany({ where: { hasil_skrining: sesiFilter } });
-    }
-    if (tx.hasil_tes && typeof tx.hasil_tes.deleteMany === "function") {
-      await tx.hasil_tes.deleteMany({ where: { hasil_skrining: sesiFilter } });
-    }
-    if (tx.hasil_skrining && typeof tx.hasil_skrining.deleteMany === "function") {
-      await tx.hasil_skrining.deleteMany({ where: sesiFilter });
-    }
-    if (tx.sesi_skrining && typeof tx.sesi_skrining.deleteMany === "function") {
-      await tx.sesi_skrining.deleteMany({ where: { sekolah_id: id } });
-    }
-    if (tx.siswa && typeof tx.siswa.deleteMany === "function") {
+  try {
+    await db.$transaction(async (tx) => {
       await tx.siswa.deleteMany({ where: { sekolah_id: id } });
-    }
-    if (tx.kelas && typeof tx.kelas.deleteMany === "function") {
       await tx.kelas.deleteMany({ where: { sekolah_id: id } });
+      await tx.sekolah.delete({ where: { id } });
+    });
+  } catch (err) {
+    // Sesi dibuat di antara pengecekan dan penghapusan: FK Restrict menolak, transaksi dibatalkan.
+    if (err.code === "P2003") {
+      throw AppError.conflict("Sekolah tidak dapat dihapus karena masih terkait dengan sesi skrining.");
     }
-
-    return tx.sekolah.delete({ where: { id } });
-  };
-
-  if (typeof db.$transaction === "function") {
-    await db.$transaction(eksekusi);
-  } else {
-    await eksekusi(db);
+    throw err;
   }
 
   return {

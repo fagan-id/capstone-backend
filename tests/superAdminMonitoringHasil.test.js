@@ -6,6 +6,7 @@ import { createApp } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
 import { config } from "../src/config/index.js";
 import * as monitoringService from "../src/services/superAdmin/superAdminMonitoringHasil.js";
+import { validasiExportHasil } from "../src/validators/superAdmin/superAdminMonitoringHasil.js";
 
 after(() => prisma.$disconnect());
 
@@ -164,6 +165,8 @@ test("getDetailSiswaSesi mengembalikan hasil read-only tanpa info orang tua maup
   assert.equal(res.hasil_kategori[0].rekomendasi, undefined);
   assert.equal(res.hasil_tes[0].t_score, 65.5);
   assert.equal(res.hasil_tes[0].rekomendasi_hasil, undefined);
+  assert.ok(res.teks_level_1.arti);
+  assert.equal(res.teks_level_1.rekomendasi, undefined);
 });
 
 test("POST /api/super-admin/hasil/export menghasilkan CSV aman dengan BOM tanpa info responden/rekomendasi", async () => {
@@ -214,4 +217,84 @@ test("POST /api/super-admin/hasil/export menghasilkan CSV aman dengan BOM tanpa 
     prisma.sesi_skrining.findMany = origSesiFindMany;
     prisma.hasil_skrining.findMany = origHasilFindMany;
   }
+});
+
+const hasilEkspor = (over = {}) => ({
+  id: 11,
+  selesai: true,
+  siswa: { id: 101, nisn: "0012345678", nama: "Budi, \"Si Kecil\"", kelas: null },
+  sesi_skrining: {
+    id: 5,
+    nama: "Sesi Awal",
+    kode: "ABC123",
+    tanggal_pelaksanaan: new Date("2026-11-10T00:00:00Z"),
+    sekolah: { id: 1, nama: "SD Demo", npsn: null }
+  },
+  hasil_kategori: [],
+  hasil_tes: [],
+  ...over
+});
+
+test("eksporHasilMassal menolak 404 bila ada sesi yang tidak ditemukan atau milik sekolah lain", async () => {
+  const db = { sesi_skrining: { findMany: async () => [{ id: 5 }] } };
+  await assert.rejects(
+    () => monitoringService.eksporHasilMassal(db, { sessionIds: [5, 999], format: "csv" }),
+    (err) => err.statusCode === 404 && /999/.test(err.message)
+  );
+});
+
+test("eksporHasilMassal CSV: koma dan kutip di-escape, nilai kosong tetap kosong (bukan '-)", async () => {
+  const db = {
+    sesi_skrining: { findMany: async () => [{ id: 5 }] },
+    hasil_skrining: { findMany: async () => [hasilEkspor()] }
+  };
+  const { csv } = await monitoringService.eksporHasilMassal(db, { sessionIds: [5], format: "csv" });
+  const baris = csv.split("\r\n")[1];
+  assert.match(baris, /"Budi, ""Si Kecil"""/);
+  assert.doesNotMatch(baris, /'-/);
+  assert.match(baris, /^SD Demo,,Sesi Awal,ABC123,2026-11-10,0012345678,/);
+  assert.match(baris, /,Belum Dinilai,,$/);
+});
+
+test("eksporHasilMassal JSON mengembalikan item dengan array domain dan Level 2", async () => {
+  const db = {
+    sesi_skrining: { findMany: async () => [{ id: 5 }] },
+    hasil_skrining: {
+      findMany: async () => [
+        hasilEkspor({
+          hasil_kategori: [{ terindikasi: true, kategori_asesmen: { nama: "Depresi" } }],
+          hasil_tes: [{ selesai: true, kategori_hasil: "Sedang", total_skor: 30, tes_skrining: { nama: "Depresi L2", level: 2 } }]
+        })
+      ]
+    }
+  };
+  const hasil = await monitoringService.eksporHasilMassal(db, { sessionIds: [5], format: "json" });
+  assert.equal(hasil.total_sesi, 1);
+  assert.equal(hasil.total_baris, 1);
+  assert.equal(hasil.items[0].perlu_tindak_lanjut, "Ya");
+  assert.deepEqual(hasil.items[0].domain_terindikasi, ["Depresi"]);
+  assert.deepEqual(hasil.items[0].hasil_level_2, ["Depresi L2: Sedang"]);
+});
+
+test("validasiExportHasil: wajib 1-100 sesi, ID unik, format csv/json, schoolId opsional", () => {
+  assert.throws(() => validasiExportHasil({}), /minimal satu sesi/);
+  assert.throws(() => validasiExportHasil({ sessionIds: Array.from({ length: 101 }, (_, i) => i + 1) }), /Maksimal 100/);
+  assert.throws(() => validasiExportHasil({ sessionIds: [1], format: "xlsx" }), /'csv' atau 'json'/);
+  assert.throws(() => validasiExportHasil({ sessionIds: [0] }), /bilangan bulat positif/);
+  assert.deepEqual(validasiExportHasil({ sesi_ids: [3, 3, "4"], sekolah_id: "2", format: "JSON" }), {
+    sessionIds: [3, 4],
+    schoolId: 2,
+    format: "json"
+  });
+});
+
+test("POST /api/super-admin/hasil/export menolak token SEKOLAH (403)", async () => {
+  await denganServer(async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/api/super-admin/hasil/export`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${buatTestToken("SEKOLAH", 1)}` },
+      body: JSON.stringify({ sessionIds: [5] })
+    });
+    assert.equal(res.status, 403);
+  });
 });

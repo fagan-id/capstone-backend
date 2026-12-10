@@ -2640,7 +2640,7 @@
         },
         {
           "name": "Kelola Sekolah",
-          "description": "CRU sekolah beserta akun admin sekolah. Hapus sengaja tidak diizinkan (405).",
+          "description": "CRUD sekolah beserta akun admin sekolah. Hapus hanya untuk sekolah yang belum punya sesi (409 bila sudah ada); nonaktifkan dengan `aktif: false` sebagai gantinya.",
           "item": [
             {
               "name": "GET Daftar Sekolah",
@@ -2884,7 +2884,7 @@
                     "{{sekolah_id}}"
                   ]
                 },
-                "description": "Menghapus permanen data sekolah beserta seluruh data terkaitnya (kelas, siswa, sesi skrining, dan hasil) dalam satu transaksi."
+                "description": "Menghapus sekolah yang **belum punya sesi skrining**, beserta kelas dan siswanya, dalam satu transaksi.\n\n**Error:** `409` bila sekolah sudah punya sesi (nonaktifkan dengan `aktif: false`), `404` sekolah tidak ada. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
               },
               "response": []
             },
@@ -3191,6 +3191,38 @@
           ]
         },
         {
+          "name": "Sesi Skrining",
+          "item": [
+            {
+              "name": "POST Akhiri Sesi (Super Admin)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{auth_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/super-admin/sesi/{{sesi_id}}/akhiri",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "super-admin",
+                    "sesi",
+                    "{{sesi_id}}",
+                    "akhiri"
+                  ]
+                },
+                "description": "Super Admin boleh mengakhiri sesi milik sekolah mana pun. `sesi_id` terisi dari folder *Sekolah → Sesi Skrining*, atau isi manual.\n\n**Error:** `400` id tidak valid, `404` sesi tidak ditemukan, `409` sesi sudah diakhiri. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
           "name": "Tes Skrining",
           "description": "Kelola instrumen Level 1 (skrining awal) dan Level 2 (instrumen lanjutan per domain).",
           "item": [
@@ -3451,7 +3483,7 @@
                     "{{tes_l2_id}}"
                   ]
                 },
-                "description": "**Hapus permanen** beserta seluruh data terkaitnya secara cascade (pertanyaan, opsi jawaban, rentang penilaian, tabel konversi, sesi, dan riwayat hasil). `404` tes tidak ada. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
+                "description": "Hanya tes draf yang bisa dihapus, beserta pertanyaan, opsi, rentang penilaian, dan tabel konversinya.\n\n**Error:** `400` bila tes sudah dipakai sesi, sudah punya hasil, atau pertanyaannya sudah dijawab (nonaktifkan dengan `aktif: false`). `404` tes tidak ada. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
               },
               "response": []
             }
@@ -3972,7 +4004,7 @@
                     "{{kategori_id}}"
                   ]
                 },
-                "description": "Hanya untuk tes Level 1; `PUT` sama. `aturanId` = id domain.\n\n**Body (minimal satu):**\n\n| Field | Aturan |\n|---|---|\n| `ambang_batas` | bilangan bulat 0-255 |\n| `operator` | `>=`, `>`, `=`, `==`, `in` (`gte`→`>=`, `eq`→`=`) |\n| `kondisi_pemicu` | teks seperti `\">= 2\"`; angkanya dipakai sebagai ambang bila `ambang_batas` tidak dikirim |\n| `nilai_pemicu` | array dari `Ya`, `Tidak`, `Tidak Tahu` untuk butir ya/tidak |\n\n**Error:** `400` validasi atau domain di luar tes ini, `404` tes/domain tidak ada. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
+                "description": "Hanya untuk tes Level 1; `PUT` sama. `aturanId` = id domain.\n\n**Body (minimal satu):**\n\n| Field | Aturan |\n|---|---|\n| `ambang_batas` | bilangan bulat 0-255 |\n| `operator` | `>=`, `>`, `=`, `==`, `in` (`gte`→`>=`, `eq`→`=`) |\n| `kondisi_pemicu` | teks seperti `\">= 2\"`; angkanya dipakai sebagai ambang bila `ambang_batas` tidak dikirim |\n\n**Error:** `400` validasi atau domain di luar tes ini, `404` tes/domain tidak ada. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`.\n\n`nilai_pemicu` tidak lagi diterima; opsi pemicu di respons dihitung dari opsi yang skornya mencapai `ambang_batas`."
               },
               "response": []
             },

@@ -6,3 +6,6 @@ generated/
 backups/
 HANDOFF.md
 /rujukan
+e2e-results/
+test-results/
+playwright-report/

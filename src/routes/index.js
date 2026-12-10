@@ -30,7 +30,7 @@ export function createRouter({ config, cekDatabase }) {
   // Rute Publik Skrining ABK (Orang Tua / Siswa)
   router.use("/public/skrining", skriningOrangTuaRoutes);
 
-  // Rute Super Admin - Kelola Sekolah (CRU tanpa Delete)
+  // Rute Super Admin - Kelola Sekolah dan monitoring sesi/hasil per sekolah
   router.use("/super-admin/sekolah", superAdminKelolaSekolahRoutes);
 
   // Rute Super Admin - Manajemen Tes Skrining (CRUD)

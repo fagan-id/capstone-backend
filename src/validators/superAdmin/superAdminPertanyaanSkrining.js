@@ -83,7 +83,7 @@ export function validasiQueryDaftarPertanyaan(query = {}) {
  * @param {object} o
  * @param {number} indeks
  */
-function validasiOpsiItem(o, indeks) {
+function validasiOpsiItem(o, indeks, levelTes) {
   if (!o || typeof o !== "object") {
     throw AppError.badRequest(`Pilihan jawaban ke-${indeks + 1} tidak valid.`);
   }
@@ -109,6 +109,10 @@ function validasiOpsiItem(o, indeks) {
   let skor = null;
   if (o.skor === undefined || o.skor === "") {
     throw AppError.badRequest(`Nilai/skor pada pilihan jawaban ke-${indeks + 1} wajib diisi.`);
+  }
+  // Level 1 membandingkan skor dengan ambang batas; di JS null >= 0 bernilai true, jadi domain bisa salah ditandai.
+  if (o.skor === null && levelTes === 1) {
+    throw AppError.badRequest(`Nilai/skor pada pilihan jawaban ke-${indeks + 1} wajib berupa angka pada tes Level 1.`);
   }
   if (o.skor !== null) {
     const parsedSkor = Number(o.skor);
@@ -142,13 +146,14 @@ function validasiOpsiItem(o, indeks) {
 /**
  * Memvalidasi daftar opsi jawaban dan memastikan urutan tidak duplikat.
  * @param {Array} opsiList
+ * @param {number} levelTes
  */
-function validasiDaftarOpsi(opsiList) {
+function validasiDaftarOpsi(opsiList, levelTes) {
   if (!Array.isArray(opsiList) || opsiList.length < 2) {
     throw AppError.badRequest("Pertanyaan harus memiliki minimal 2 pilihan jawaban.");
   }
 
-  const hasil = opsiList.map(validasiOpsiItem);
+  const hasil = opsiList.map((o, i) => validasiOpsiItem(o, i, levelTes));
   const urutanSet = new Set();
   for (const o of hasil) {
     if (urutanSet.has(o.urutan)) {
@@ -287,7 +292,7 @@ export function validasiTambahPertanyaan(body = {}, levelTes = 1) {
   }
 
   // 8. Opsi Jawaban (wajib minimal 2)
-  const opsi_jawaban = validasiDaftarOpsi(data.opsi_jawaban ?? data.pilihan_jawaban);
+  const opsi_jawaban = validasiDaftarOpsi(data.opsi_jawaban ?? data.pilihan_jawaban, levelTes);
 
   // 9. Kondisi Pemicu (opsional)
   const kondisi_pemicu = validasiKondisiPemicu(data.kondisi_pemicu);
@@ -309,8 +314,9 @@ export function validasiTambahPertanyaan(body = {}, levelTes = 1) {
  * Validasi payload saat memperbarui pertanyaan (PUT/PATCH).
  * Mendukung pembaruan parsial dengan allowlist yang ketat.
  * @param {object} body
+ * @param {number} [levelTes=1]
  */
-export function validasiUpdatePertanyaan(body = {}) {
+export function validasiUpdatePertanyaan(body = {}, levelTes = 1) {
   const data = body ?? {};
   const hasil = {};
 
@@ -381,7 +387,7 @@ export function validasiUpdatePertanyaan(body = {}) {
 
   const rawOpsi = data.opsi_jawaban ?? data.pilihan_jawaban;
   if (rawOpsi !== undefined) {
-    hasil.opsi_jawaban = validasiDaftarOpsi(rawOpsi);
+    hasil.opsi_jawaban = validasiDaftarOpsi(rawOpsi, levelTes);
   }
 
   if (data.kondisi_pemicu !== undefined) {

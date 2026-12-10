@@ -363,15 +363,27 @@ test("DELETE /api/super-admin/sekolah/:id menghapus sekolah atau mengembalikan 4
   const origDelete = prisma.sekolah.delete;
   const origTransaction = prisma.$transaction;
 
-  prisma.sekolah.findUnique = async ({ where }) => (where.id === 1 ? { id: 1, nama: "SD Dihapus" } : null);
-  prisma.sekolah.delete = async ({ where }) => ({ id: where.id });
-  prisma.$transaction = async (fn) => await fn({
-    sekolah: prisma.sekolah
-  });
+  const daftar = {
+    1: { id: 1, nama: "SD Kosong", _count: { sesi_skrining: 0 } },
+    2: { id: 2, nama: "SD Berdata", _count: { sesi_skrining: 4 } }
+  };
+  const panggilan = [];
+  const catat = (nama) => async () => panggilan.push(nama);
+  prisma.sekolah.findUnique = async ({ where }) => daftar[where.id] ?? null;
+  prisma.sekolah.delete = async ({ where }) => {
+    panggilan.push(`sekolah.delete:${where.id}`);
+    return { id: where.id };
+  };
+  prisma.$transaction = async (fn) =>
+    await fn({
+      sekolah: prisma.sekolah,
+      siswa: { deleteMany: catat("siswa.deleteMany") },
+      kelas: { deleteMany: catat("kelas.deleteMany") }
+    });
 
   try {
     await denganServer(async (baseUrl) => {
-      // 1. Berhasil hapus (200)
+      // 1. Sekolah tanpa sesi berhasil dihapus (200), siswa dan kelas dulu karena FK
       const resOk = await fetch(`${baseUrl}/api/super-admin/sekolah/1`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${tokenAdmin}` }
@@ -380,6 +392,17 @@ test("DELETE /api/super-admin/sekolah/:id menghapus sekolah atau mengembalikan 4
       const bodyOk = await resOk.json();
       assert.equal(bodyOk.success, true);
       assert.equal(bodyOk.data.id, 1);
+      assert.deepEqual(panggilan, ["siswa.deleteMany", "kelas.deleteMany", "sekolah.delete:1"]);
+
+      // 2. Sekolah yang sudah punya sesi ditolak (409), tidak ada yang dihapus
+      panggilan.length = 0;
+      const resTolak = await fetch(`${baseUrl}/api/super-admin/sekolah/2`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${tokenAdmin}` }
+      });
+      assert.equal(resTolak.status, 409);
+      assert.match((await resTolak.json()).message, /Nonaktifkan/);
+      assert.deepEqual(panggilan, []);
 
       // 2. Tidak ditemukan (404)
       const resNotFound = await fetch(`${baseUrl}/api/super-admin/sekolah/999`, {

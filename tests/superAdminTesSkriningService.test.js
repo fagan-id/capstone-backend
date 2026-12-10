@@ -420,39 +420,13 @@ test("tesSkriningService.updateOverviewTesSkrining menolak konflik nama dengan t
 test("tesSkriningService.hapusTesSkrining berhasil menghapus tes tanpa relasi terlarang", async () => {
   const existing = {
     id: 1,
-    nama: "Tes Draf Kosong",
-    _count: { hasil_tes: 0, pertanyaan: 0 },
-    pertanyaan: []
-  };
-
-  let deletedId = null;
-  const mockDb = {
-    tes_skrining: {
-      findUnique: async () => existing,
-      delete: async ({ where }) => {
-        deletedId = where.id;
-        return existing;
-      }
-    },
-    kategori_asesmen: {
-      updateMany: async () => {}
-    },
-    $transaction: async (fn) => await fn(mockDb)
-  };
-
-  const hasil = await tesSkriningService.hapusTesSkrining(mockDb, 1);
-  assert.equal(hasil.id, 1);
-  assert.equal(deletedId, 1);
-});
-
-test("tesSkriningService.hapusTesSkrining menghapus permanen beserta riwayat hasil dan jawaban (cascade)", async () => {
-  const existing = {
-    id: 1,
-    nama: "Tes Pernah Dikerjakan Siswa",
-    pertanyaan: [{ id: 101 }]
+    nama: "Tes Draf",
+    _count: { sesi_skrining: 0, hasil_tes: 0 },
+    pertanyaan: [{ id: 101, _count: { jawaban_siswa: 0 } }]
   };
 
   const panggilan = [];
+  const catat = (nama) => async () => panggilan.push(nama);
   const mockDb = {
     tes_skrining: {
       findUnique: async () => existing,
@@ -461,50 +435,68 @@ test("tesSkriningService.hapusTesSkrining menghapus permanen beserta riwayat has
         return existing;
       }
     },
-    kategori_asesmen: {
-      updateMany: async () => panggilan.push("kategori.unlink")
-    },
-    sesi_skrining: {
-      findMany: async () => [{ id: 55 }],
-      deleteMany: async () => panggilan.push("sesi.deleteMany")
-    },
-    hasil_kategori: {
-      deleteMany: async () => panggilan.push("hasil_kategori.deleteMany")
-    },
-    hasil_tes: {
-      deleteMany: async () => panggilan.push("hasil_tes.deleteMany")
-    },
-    hasil_skrining: {
-      deleteMany: async () => panggilan.push("hasil_skrining.deleteMany")
-    },
-    jawaban_siswa: {
-      deleteMany: async () => panggilan.push("jawaban_siswa.deleteMany")
-    },
-    pertanyaan: {
-      updateMany: async () => panggilan.push("pertanyaan.clearPemicu"),
-      deleteMany: async () => panggilan.push("pertanyaan.deleteMany")
-    },
-    opsi_jawaban: {
-      deleteMany: async () => panggilan.push("opsi_jawaban.deleteMany")
-    },
-    rentang_penilaian: {
-      deleteMany: async () => panggilan.push("rentang_penilaian.deleteMany")
-    },
-    konversi_t_score: {
-      deleteMany: async () => panggilan.push("konversi_t_score.deleteMany")
-    },
+    kategori_asesmen: { updateMany: catat("kategori.unlink") },
+    pertanyaan: { updateMany: catat("pertanyaan.clearPemicu"), deleteMany: catat("pertanyaan.deleteMany") },
+    opsi_jawaban: { deleteMany: catat("opsi.deleteMany") },
+    rentang_penilaian: { deleteMany: catat("rentang.deleteMany") },
+    konversi_t_score: { deleteMany: catat("konversi.deleteMany") },
     $transaction: async (fn) => await fn(mockDb)
   };
 
   const hasil = await tesSkriningService.hapusTesSkrining(mockDb, 1);
   assert.equal(hasil.id, 1);
-  assert.ok(panggilan.includes("kategori.unlink"));
-  assert.ok(panggilan.includes("sesi.deleteMany"));
-  assert.ok(panggilan.includes("hasil_tes.deleteMany"));
-  assert.ok(panggilan.includes("jawaban_siswa.deleteMany"));
-  assert.ok(panggilan.includes("opsi_jawaban.deleteMany"));
-  assert.ok(panggilan.includes("pertanyaan.deleteMany"));
-  assert.ok(panggilan.includes("tes.delete:1"));
+  // Urutan mengikuti FK: anak dihapus sebelum induk.
+  assert.deepEqual(panggilan, [
+    "kategori.unlink",
+    "pertanyaan.clearPemicu",
+    "opsi.deleteMany",
+    "pertanyaan.deleteMany",
+    "rentang.deleteMany",
+    "konversi.deleteMany",
+    "tes.delete:1"
+  ]);
+});
+
+for (const [kasus, _count, pesan] of [
+  ["sudah dipakai sesi", { sesi_skrining: 2, hasil_tes: 0 }, /dipakai oleh sesi skrining/],
+  ["sudah punya hasil", { sesi_skrining: 0, hasil_tes: 3 }, /riwayat hasil skrining/]
+]) {
+  test(`tesSkriningService.hapusTesSkrining menolak 400 bila tes ${kasus} dan tidak menghapus apa pun`, async () => {
+    let dihapus = false;
+    const mockDb = {
+      tes_skrining: {
+        findUnique: async () => ({ id: 1, nama: "Tes Dipakai", _count, pertanyaan: [] }),
+        delete: async () => {
+          dihapus = true;
+        }
+      },
+      $transaction: async (fn) => await fn(mockDb)
+    };
+
+    await assert.rejects(
+      () => tesSkriningService.hapusTesSkrining(mockDb, 1),
+      (err) => err.statusCode === 400 && pesan.test(err.message) && /nonaktifkan/i.test(err.message)
+    );
+    assert.equal(dihapus, false);
+  });
+}
+
+test("tesSkriningService.hapusTesSkrining menolak 400 bila pertanyaannya sudah pernah dijawab", async () => {
+  const mockDb = {
+    tes_skrining: {
+      findUnique: async () => ({
+        id: 1,
+        nama: "Tes Dijawab",
+        _count: { sesi_skrining: 0, hasil_tes: 0 },
+        pertanyaan: [{ id: 101, _count: { jawaban_siswa: 1 } }]
+      })
+    }
+  };
+
+  await assert.rejects(
+    () => tesSkriningService.hapusTesSkrining(mockDb, 1),
+    (err) => err.statusCode === 400 && /riwayat jawaban/.test(err.message)
+  );
 });
 
 test("tesSkriningService.hapusTesSkrining melempar 404 jika tes tidak ditemukan", async () => {
@@ -524,10 +516,11 @@ test("tesSkriningService.hapusTesSkrining menangani error Prisma P2003 foreign k
   const existing = {
     id: 1,
     nama: "Tes Terkunci FK",
-    _count: { hasil_tes: 0, pertanyaan: 0 },
+    _count: { sesi_skrining: 0, hasil_tes: 0 },
     pertanyaan: []
   };
 
+  const kosong = { deleteMany: async () => {} };
   const mockDb = {
     tes_skrining: {
       findUnique: async () => existing,
@@ -540,6 +533,8 @@ test("tesSkriningService.hapusTesSkrining menangani error Prisma P2003 foreign k
     kategori_asesmen: {
       updateMany: async () => {}
     },
+    rentang_penilaian: kosong,
+    konversi_t_score: kosong,
     $transaction: async (fn) => await fn(mockDb)
   };
 

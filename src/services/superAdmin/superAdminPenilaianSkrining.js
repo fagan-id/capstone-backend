@@ -13,6 +13,16 @@ import { catatAktivitasTesDiperbarui } from "./activityLog.js";
  * @param {object} db
  * @param {number} tesId
  */
+/**
+ * Teks opsi yang memicu tindak lanjut pada ambang tertentu (skor >= ambang). Skor null tidak pernah memicu.
+ * @param {Array<{ teks: string, skor: number | null }>} opsi
+ * @param {number} ambang
+ * @returns {string[]}
+ */
+function opsiPemicu(opsi = [], ambang) {
+  return opsi.filter((o) => o.skor !== null && o.skor >= ambang).map((o) => o.teks);
+}
+
 async function pastikanTesAda(db, tesId) {
   const tes = await db.tes_skrining.findUnique({
     where: { id: tesId }
@@ -114,18 +124,11 @@ export async function getPenilaian(db, tesId) {
         label: o.label,
         teks: o.teks,
         skor: o.skor,
-        pemicu: o.skor >= k.ambang_batas
+        pemicu: o.skor !== null && o.skor >= k.ambang_batas
       }));
 
-      const kondisi_pemicu = hasYaTidak
-        ? "Ya, Tidak Tahu"
-        : k.ambang_batas !== undefined
-          ? `>= ${k.ambang_batas}`
-          : "-";
-
-      const nilai_pemicu = hasYaTidak
-        ? opsi_tersedia.filter((o) => o.pemicu).map((o) => o.teks)
-        : undefined;
+      const nilai_pemicu = hasYaTidak ? opsiPemicu(opsiList, k.ambang_batas) : undefined;
+      const kondisi_pemicu = hasYaTidak ? nilai_pemicu.join(", ") || "-" : `>= ${k.ambang_batas}`;
 
       return {
         id: k.id,
@@ -246,25 +249,10 @@ export async function updatePenilaianLevel1(db, tesId, aturanId, data) {
     throw AppError.notFound("Domain asesmen tidak ditemukan.");
   }
 
-  // 2. Tentukan ambang batas baru
-  let ambang_batas = domain.ambang_batas;
-
-  if (data.ambang_batas !== undefined) {
-    ambang_batas = data.ambang_batas;
-  } else if (data.nilai_pemicu) {
-    // Pada format kategorikal ya_tidak, nilai pemicu "Ya" / "Tidak tahu" bersesuaian dengan ambang batas skor opsi
-    const matchingOption = domainInTest.opsi_jawaban?.find((o) =>
-      data.nilai_pemicu.some((val) => val.toLowerCase() === o.teks.toLowerCase() || val.toLowerCase() === o.label.toLowerCase())
-    );
-    if (matchingOption) {
-      ambang_batas = matchingOption.skor;
-    }
-  }
-
-  // 3. Simpan perubahan pada kategori_asesmen
+  // 2. Simpan ambang batas baru (kondisi_pemicu tanpa angka tidak mengubah ambang)
   const updated = await db.kategori_asesmen.update({
     where: { id: aturanId },
-    data: { ambang_batas }
+    data: { ambang_batas: data.ambang_batas ?? domain.ambang_batas }
   });
 
   await catatAktivitasTesDiperbarui(db, tesId, tes.nama);
@@ -272,8 +260,9 @@ export async function updatePenilaianLevel1(db, tesId, aturanId, data) {
   const hasYaTidak = domainInTest.tipe_jawaban === "ya_tidak";
   const tipe_aturan = hasYaTidak ? "kategorikal" : "numerik";
   const format_jawaban = hasYaTidak ? "Ya / Tidak / Tidak Tahu" : "Skala 0-4";
+  const nilai_pemicu = hasYaTidak ? opsiPemicu(domainInTest.opsi_jawaban, updated.ambang_batas) : undefined;
   const kondisi_pemicu = hasYaTidak
-    ? "Ya, Tidak Tahu"
+    ? nilai_pemicu.join(", ") || "-"
     : `>= ${updated.ambang_batas}`;
 
   return {
@@ -286,7 +275,7 @@ export async function updatePenilaianLevel1(db, tesId, aturanId, data) {
     operator: hasYaTidak ? "in" : ">=",
     ambang_batas: updated.ambang_batas,
     kondisi_pemicu,
-    nilai_pemicu: hasYaTidak ? ["Ya", "Tidak Tahu"] : undefined
+    nilai_pemicu
   };
 }
 
