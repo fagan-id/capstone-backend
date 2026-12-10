@@ -42,7 +42,9 @@ Variabel koleksi di file koleksi hanya cadangan untuk Postman tanpa environment;
 | Referensi Wilayah | provinsi, kabupaten/kota, kecamatan (`/api/regions/*`) |
 | Skrining Publik | 10 langkah, dari validasi kode sesi sampai pengiriman bagian lanjutan |
 | Sekolah | login sekolah, dashboard, kelas (termasuk ringkasan), siswa, sesi skrining, hasil skrining, impor siswa dari Excel, ekspor PDF hasil, serta sub-folder *Contoh Filter* (45 request) |
-| Super Admin | dashboard, kelola sekolah, akhiri sesi, tes skrining, pertanyaan, pemetaan domain, penilaian, interpretasi (38 request) |
+| Super Admin | dashboard, kelola sekolah, monitoring sesi dan hasil per sekolah, ekspor massal CSV/JSON, akhiri sesi, tes skrining, pertanyaan, pemetaan domain, penilaian, interpretasi (42 request) |
+
+Rincian field dan aturan tiap endpoint juga ada di [docs/api.md](../docs/api.md).
 
 ## Folder Sekolah
 

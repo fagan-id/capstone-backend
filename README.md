@@ -20,6 +20,24 @@ npm run db:seed                # akun demo (butuh SEED_PASSWORD di .env)
 npm run dev
 ```
 
+Setelah `git pull`, jalankan `npm run db:migrate` dan `npm run db:generate` lagi bila ada folder baru di `prisma/migrations`. Tanpa itu, test dan server gagal karena kolom atau tabel baru belum ada (misalnya `activity_logs`, `sekolah.provinsi`). Backup database dulu sebelum migrasi:
+
+```powershell
+$env:MYSQL_PWD = "<DB_PASSWORD>"
+mysqldump --no-tablespaces -h 127.0.0.1 -u <DB_USER> capstone_skrining --result-file=backups\backup.sql
+```
+
+Folder `backups/` sudah di-gitignore.
+
+| Variabel `.env` | Fungsi |
+|-----------------|--------|
+| `NODE_ENV`, `PORT` | Mode dan port server (bawaan `5000`) |
+| `CORS_ORIGIN` | Alamat frontend yang boleh memanggil API (cookie ikut dikirim) |
+| `JWT_SECRET`, `JWT_EXPIRES_IN` | Kunci dan masa berlaku token (bawaan `1d`) |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Koneksi MySQL |
+| `DB_ROOT_PASSWORD`, `PMA_PORT` | Hanya untuk Docker |
+| `SEED_PASSWORD` | Password akun demo, minimal 8 karakter |
+
 Server menolak menyala bila `DB_USER`, `DB_PASSWORD`, `DB_NAME`, atau `JWT_SECRET` kosong. Isi `JWT_SECRET` dengan string acak yang panjang, misalnya hasil `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. Jangan pernah meng-commit nilainya.
 
 ### Memakai Docker (opsional)
@@ -39,7 +57,7 @@ Semua akun seed memakai password `SEED_PASSWORD`:
 | Super Admin | `superadmin@demo.test` |
 | Sekolah | `sekolah@demo.test` atau username `sd_demo` |
 
-Seed juga membuat sesi skrining dengan kode `ABC123`.
+Seed juga membuat sesi skrining dengan kode `ABC123` dan sesi contoh `HSLDMO` yang sudah berisi hasil.
 
 Seed tidak pernah mengubah akun yang sudah ada. Jika `SEED_PASSWORD` diganti setelah seed pertama, password lama tetap berlaku; hapus baris akun demo lalu jalankan `npm run db:seed` lagi.
 
@@ -53,28 +71,35 @@ Seed tidak pernah mengubah akun yang sudah ada. Jika `SEED_PASSWORD` diganti set
 
 ## Endpoint
 
-Semua endpoint berada di bawah prefix `/api`.
+Semua endpoint berada di bawah prefix `/api`. Rincian tiap endpoint (field, aturan validasi, format respons, kode error) ada di **[docs/api.md](docs/api.md)**.
 
 | Grup | Prefix | Akses |
 |------|--------|-------|
 | Health | `GET /health` | publik |
 | Autentikasi | `/auth` (`login`, `logout`, `me`) | publik; `me` butuh token |
+| Wilayah Indonesia | `/regions` (`provinces`, `regencies`, `districts`) | publik |
 | Skrining orang tua/wali | `/public/skrining` | publik, percobaan dialamatkan lewat token UUID |
 | Dashboard sekolah | `GET /sekolah/dashboard` | Sekolah |
-| Sesi skrining sekolah | `/sekolah/sesi` (`GET` dengan `status`, `search`, `tanggal_dari`/`tanggal_sampai`, `sort`), `/sekolah/tes` | Sekolah |
-| Hasil skrining sekolah | `GET /sekolah/sesi/:id/hasil` (hanya hasil selesai; `tahap`, `kelas_id`, `search`, `sort`, `ringkasan`), `GET /sekolah/hasil/:id` | Sekolah |
-| Ekspor PDF hasil | `GET /sekolah/hasil/:id/ekspor` (PDF), `POST /sekolah/sesi/:id/hasil/ekspor` (ZIP per anak), `POST /sekolah/sesi/ekspor` (ZIP per sesi) | Sekolah |
-| Kelas sekolah | `/sekolah/kelas` (`GET` dengan `search` dan `ringkasan`, `GET /ringkasan`, `POST` cukup `nama`, `PATCH`, `DELETE`) | Sekolah |
-| Siswa sekolah | `/sekolah/siswa` (`tanggal_lahir` opsional) | Sekolah |
-| Impor siswa | `GET /sekolah/siswa/impor/template`, `POST /sekolah/siswa/impor/pratinjau`, `POST /sekolah/siswa/impor` (form-data `file`, `.xlsx` maks 5 MB) | Sekolah |
+| Kelas, siswa, impor siswa | `/sekolah/kelas`, `/sekolah/siswa`, `/sekolah/siswa/impor` (`.xlsx` maks 5 MB) | Sekolah |
+| Sesi skrining | `/sekolah/tes`, `/sekolah/sesi` (buat, ubah nama, akhiri, hapus) | Sekolah |
+| Hasil dan ekspor PDF | `/sekolah/sesi/:id/hasil`, `/sekolah/hasil/:id`, ekspor PDF/ZIP | Sekolah |
+| Dashboard | `/super-admin/dashboard` (`/stats`, `/activities`) | Super Admin |
 | Kelola sekolah | `/super-admin/sekolah` | Super Admin |
+| Monitoring sesi dan hasil | `/super-admin/sekolah/:id/sesi/...`, `POST /super-admin/sesi/:id/akhiri` | Super Admin |
+| Ekspor massal CSV/JSON | `POST /super-admin/hasil/export` | Super Admin |
 | Tes skrining | `/super-admin/tes-skrining`, beserta `/:id/pertanyaan`, `/:id/pemetaan`, `/:id/penilaian`, `/:id/interpretasi` | Super Admin |
-| Dashboard | `/super-admin/dashboard` | Super Admin |
-| Logout Super Admin | `POST /super-admin/logout` | Super Admin |
 
-Setiap rute `/super-admin/...` juga tersedia dengan prefix alias `/admin/...`.
+Token login dikirim di body respons dan sebagai cookie HTTP-only `token`. Endpoint yang dilindungi menerima header `Authorization: Bearer <token>` atau cookie tersebut. Logout hanya lewat `POST /auth/logout`; prefix lama `/admin/...` sudah dihapus.
 
-Token login dikirim di body respons dan sebagai cookie HTTP-only `token`. Endpoint yang dilindungi menerima header `Authorization: Bearer <token>` atau cookie tersebut.
+### Aturan hapus data
+
+Data yang sudah dipakai skrining tidak bisa dihapus agar riwayat hasil anak tidak hilang. Nonaktifkan (`aktif: false`) sebagai gantinya.
+
+| Data | Bisa dihapus bila |
+|------|-------------------|
+| Sekolah | belum punya sesi (kelas dan siswanya ikut terhapus), selain itu `409` |
+| Tes skrining | belum dipakai sesi, belum punya hasil, dan pertanyaannya belum pernah dijawab, selain itu `400` |
+| Sesi | belum ada peserta, selain itu `409` |
 
 ## Script
 
@@ -82,8 +107,8 @@ Token login dikirim di body respons dan sebagai cookie HTTP-only `token`. Endpoi
 |--------|--------|
 | `npm run dev` | Menjalankan server dengan auto-reload |
 | `npm start` | Menjalankan server tanpa auto-reload |
-| `npm test` | Menjalankan seluruh test (`node:test` melalui `tsx`); sebagian butuh MySQL menyala |
-| `npm run test:db` | Menjalankan test database; setiap test di-rollback |
+| `npm test` | Menjalankan seluruh test di `tests/` (`node:test` melalui `tsx`); test `tests/db` butuh MySQL menyala |
+| `npm run test:db` | Menjalankan test database saja; setiap test di-rollback |
 | `npm run test:screening` | Menjalankan test alur percabangan skrining saja |
 | `npm run db:generate` | Membuat ulang Prisma Client |
 | `npm run db:migrate` | Membuat dan menjalankan migrasi Prisma |
@@ -93,5 +118,6 @@ Token login dikirim di body respons dan sebagai cookie HTTP-only `token`. Endpoi
 
 ## Dokumentasi & Pengujian API
 
-- Keputusan desain, spesifikasi, dan rencana kerja ada di folder `docs/`.
-- Koleksi Postman (bisa diimpor ke Hoppscotch) ada di folder `postman/` (lihat [panduan Postman](postman/README.md)). Koleksi ini mencakup health, autentikasi, alur skrining publik, dan seluruh endpoint Super Admin.
+- Referensi endpoint lengkap: [docs/api.md](docs/api.md).
+- Keputusan desain, spesifikasi, dan rencana kerja ada di `docs/superpowers/`. Laporan test API otomatis: `docs/laporan-test-api-otomatis.pdf`.
+- Koleksi Postman (bisa diimpor ke Hoppscotch) ada di folder `postman/` (lihat [panduan Postman](postman/README.md)).

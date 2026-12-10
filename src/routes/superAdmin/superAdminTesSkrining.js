@@ -51,7 +51,7 @@ router.get("/:id", getDetailTesSkrining);
 router.put("/:id", updateOverviewTesSkrining);
 router.patch("/:id", updateOverviewTesSkrining);
 
-// 6. Hapus tes skrining dengan validasi keamanan relasi riwayat
+// 6. Hapus tes draf; tes yang sudah dipakai sesi atau punya riwayat ditolak 400
 router.delete("/:id", hapusTesSkrining);
 
 export default router;

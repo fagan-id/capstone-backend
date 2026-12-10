@@ -193,7 +193,7 @@ test("updatePenilaianLevel1 memperbarui ambang batas numerik domain secara langs
   assert.equal(hasil.kondisi_pemicu, ">= 3");
 });
 
-test("updatePenilaianLevel1 memetakan pilihan kategorikal ke skor opsi", async () => {
+test("updatePenilaianLevel1 menyusun nilai_pemicu dari opsi yang skornya mencapai ambang baru", async () => {
   let updatedData = null;
   const db = {
     tes_skrining: { findUnique: async () => ({ id: 1, level: 1 }) },
@@ -218,10 +218,17 @@ test("updatePenilaianLevel1 memetakan pilihan kategorikal ke skor opsi", async (
     }
   };
 
-  const hasil = await penilaianService.updatePenilaianLevel1(db, 1, 2, { nilai_pemicu: ["Ya", "Tidak Tahu"] });
+  const hasil = await penilaianService.updatePenilaianLevel1(db, 1, 2, { ambang_batas: 2 });
   assert.equal(updatedData.data.ambang_batas, 2);
   assert.equal(hasil.ambang_batas, 2);
   assert.equal(hasil.tipe_aturan, "kategorikal");
+  assert.deepEqual(hasil.nilai_pemicu, ["Ya", "Tidak Tahu"]);
+  assert.equal(hasil.kondisi_pemicu, "Ya, Tidak Tahu");
+
+  // Ambang 3 tidak dicapai opsi mana pun: respons tidak boleh lagi mengklaim "Ya, Tidak Tahu".
+  const tinggi = await penilaianService.updatePenilaianLevel1(db, 1, 2, { ambang_batas: 3 });
+  assert.deepEqual(tinggi.nilai_pemicu, []);
+  assert.equal(tinggi.kondisi_pemicu, "-");
 });
 
 // ==========================================

@@ -589,7 +589,7 @@ test("14. DELETE /api/super-admin/tes-skrining/:id berhasil menghapus tes tanpa 
   const existing = {
     id: 1,
     nama: "Tes Draf",
-    _count: { hasil_tes: 0, pertanyaan: 0 },
+    _count: { sesi_skrining: 0, hasil_tes: 0 },
     pertanyaan: []
   };
 
@@ -601,7 +601,14 @@ test("14. DELETE /api/super-admin/tes-skrining/:id berhasil menghapus tes tanpa 
   prisma.tes_skrining.findUnique = async () => existing;
   prisma.kategori_asesmen.updateMany = async () => {};
   prisma.tes_skrining.delete = async () => existing;
-  prisma.$transaction = async (fn) => await fn(prisma);
+  const kosong = { deleteMany: async () => {} };
+  prisma.$transaction = async (fn) =>
+    await fn({
+      kategori_asesmen: prisma.kategori_asesmen,
+      tes_skrining: prisma.tes_skrining,
+      rentang_penilaian: kosong,
+      konversi_t_score: kosong
+    });
 
   try {
     await denganServer(async (baseUrl) => {
@@ -623,28 +630,23 @@ test("14. DELETE /api/super-admin/tes-skrining/:id berhasil menghapus tes tanpa 
   }
 });
 
-// 15. Hapus tes dengan riwayat/relasi terkait melakukan cascade delete (200)
-test("15. DELETE /api/super-admin/tes-skrining/:id menghapus permanen tes beserta data terkaitnya", async () => {
+// 15. Tes yang sudah dipakai sesi ditolak (400), tidak ada data yang dihapus
+test("15. DELETE /api/super-admin/tes-skrining/:id menolak tes yang sudah dipakai sesi", async () => {
   const tokenAdmin = buatTestToken("SUPER_ADMIN", 1);
-
-  const existing = {
-    id: 1,
-    nama: "Tes dengan Riwayat",
-    pertanyaan: [{ id: 10 }]
-  };
 
   const origFindUnique = prisma.tes_skrining.findUnique;
   const origDelete = prisma.tes_skrining.delete;
-  const origKatUpdateMany = prisma.kategori_asesmen.updateMany;
-  const origTransaction = prisma.$transaction;
+  let dihapus = false;
 
-  prisma.tes_skrining.findUnique = async () => existing;
-  prisma.kategori_asesmen.updateMany = async () => {};
-  prisma.tes_skrining.delete = async () => existing;
-  prisma.$transaction = async (fn) => await fn({
-    kategori_asesmen: prisma.kategori_asesmen,
-    tes_skrining: prisma.tes_skrining
+  prisma.tes_skrining.findUnique = async () => ({
+    id: 1,
+    nama: "Tes dengan Riwayat",
+    _count: { sesi_skrining: 3, hasil_tes: 10 },
+    pertanyaan: [{ id: 10, _count: { jawaban_siswa: 5 } }]
   });
+  prisma.tes_skrining.delete = async () => {
+    dihapus = true;
+  };
 
   try {
     await denganServer(async (baseUrl) => {
@@ -653,16 +655,15 @@ test("15. DELETE /api/super-admin/tes-skrining/:id menghapus permanen tes besert
         headers: { Authorization: `Bearer ${tokenAdmin}` }
       });
 
-      assert.equal(res.status, 200);
+      assert.equal(res.status, 400);
       const body = await res.json();
-      assert.equal(body.success, true);
-      assert.match(body.message, /berhasil dihapus/);
+      assert.equal(body.success, false);
+      assert.match(body.message, /Nonaktifkan/);
     });
+    assert.equal(dihapus, false);
   } finally {
     prisma.tes_skrining.findUnique = origFindUnique;
     prisma.tes_skrining.delete = origDelete;
-    prisma.kategori_asesmen.updateMany = origKatUpdateMany;
-    prisma.$transaction = origTransaction;
   }
 });
 

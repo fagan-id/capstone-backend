@@ -3,6 +3,8 @@
  * Aman dipanggil dengan mock Prisma pada unit test yang belum menyertakan model activity_logs.
  */
 
+import logger from "../../utils/logger.js";
+
 /**
  * Mencatat satu event aktivitas ke tabel activity_logs.
  * @param {object} db Prisma client / transaction
@@ -31,7 +33,9 @@ export async function catatAktivitas(db, entry) {
         entitas_id: entry.entitas_id ?? null
       }
     });
-  } catch {
+  } catch (err) {
+    // Log bersifat pelengkap: kegagalan tidak boleh menggagalkan aksi utama, tetapi harus terlihat.
+    logger.warn(`Gagal mencatat aktivitas "${entry.aktivitas}": ${err.message}`);
     return null;
   }
 }

@@ -45,7 +45,7 @@ router.post("/", tambahSekolah);
 router.put("/:id", updateSekolah);
 router.patch("/:id", updateSekolah);
 
-// 6. Hapus sekolah beserta data terkaitnya
+// 6. Hapus sekolah yang belum punya sesi (409 bila sudah ada)
 router.delete("/:id", hapusSekolah);
 
 export default router;

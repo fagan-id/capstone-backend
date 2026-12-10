@@ -25,8 +25,7 @@ export function validasiIdNumerik(nilai, pesan = "ID tidak valid.") {
  * @returns {{
  *   ambang_batas?: number,
  *   operator?: string,
- *   kondisi_pemicu?: string,
- *   nilai_pemicu?: Array<string>
+ *   kondisi_pemicu?: string
  * }}
  */
 export function validasiUpdatePenilaianLevel1(body) {
@@ -72,34 +71,9 @@ export function validasiUpdatePenilaianLevel1(body) {
     }
   }
 
-  // 4. Nilai Pemicu Kategorikal (array teks pilihan yang memicu tindak lanjut, misal: ["Ya", "Tidak Tahu"])
-  const rawPemicu = data.nilai_pemicu ?? data.opsi_pemicu;
-  if (rawPemicu !== undefined && rawPemicu !== null) {
-    if (!Array.isArray(rawPemicu) || rawPemicu.length === 0) {
-      throw AppError.badRequest("Nilai pemicu kategorikal harus berupa array teks dan tidak boleh kosong.");
-    }
-    hasil.nilai_pemicu = rawPemicu.map((item, idx) => {
-      if (typeof item !== "string" || item.trim() === "") {
-        throw AppError.badRequest(`Nilai pemicu ke-${idx + 1} tidak valid.`);
-      }
-      return item.trim();
-    });
-
-    const validChoices = ["ya", "tidak", "tidak tahu", "tidak_tahu"];
-    for (const val of hasil.nilai_pemicu) {
-      if (!validChoices.includes(val.toLowerCase())) {
-        throw AppError.badRequest(`Nilai pemicu '${val}' tidak valid. Pilihan yang didukung: Ya, Tidak, Tidak Tahu.`);
-      }
-    }
-
-    if (hasil.ambang_batas === undefined) {
-      const hasYaAtauTidakTahu = hasil.nilai_pemicu.some((v) => ["ya", "tidak tahu", "tidak_tahu"].includes(v.toLowerCase()));
-      hasil.ambang_batas = hasYaAtauTidakTahu ? 2 : 0;
-    }
-  }
-
-  if (hasil.ambang_batas === undefined && !hasil.nilai_pemicu && !hasil.kondisi_pemicu) {
-    throw AppError.badRequest("Permintaan pembaruan aturan penilaian harus memuat ambang_batas, kondisi_pemicu, atau nilai_pemicu.");
+  // nilai_pemicu tidak lagi diterima: kolomnya dihapus dan opsi pemicu kini selalu diturunkan dari ambang_batas.
+  if (hasil.ambang_batas === undefined && !hasil.kondisi_pemicu) {
+    throw AppError.badRequest("Permintaan pembaruan aturan penilaian harus memuat ambang_batas atau kondisi_pemicu.");
   }
 
   return hasil;

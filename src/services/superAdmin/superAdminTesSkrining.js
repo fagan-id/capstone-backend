@@ -505,19 +505,19 @@ export async function updateOverviewTesSkrining(db, id, data) {
 }
 
 /**
- * Menghapus tes skrining secara permanen beserta seluruh data terkait (cascade dalam transaksi).
+ * Menghapus tes skrining yang belum pernah dipakai (draf) beserta konfigurasinya.
+ * Tes yang sudah dipakai sesi atau punya riwayat hasil/jawaban ditolak 400 agar data sekolah tidak hilang;
+ * Super Admin menonaktifkannya (aktif=false) sebagai gantinya.
  *
  * @param {object} db Prisma client / transaction
  * @param {number} id ID tes skrining
  */
 export async function hapusTesSkrining(db, id) {
-  // 1. Verifikasi tes skrining ada beserta pertanyaan terkaitnya
   const existing = await db.tes_skrining.findUnique({
     where: { id },
     include: {
-      pertanyaan: {
-        select: { id: true }
-      }
+      _count: { select: { sesi_skrining: true, hasil_tes: true } },
+      pertanyaan: { select: { id: true, _count: { select: { jawaban_siswa: true } } } }
     }
   });
 
@@ -525,89 +525,37 @@ export async function hapusTesSkrining(db, id) {
     throw AppError.notFound("Data tes skrining tidak ditemukan.");
   }
 
-  // 2. Eksekusi penghapusan permanen seluruh data terkait dalam satu transaksi atomik
+  const saranNonaktif = " Nonaktifkan tes ini sebagai gantinya.";
+  if (existing._count.sesi_skrining > 0) {
+    throw AppError.badRequest(`Tes skrining tidak dapat dihapus karena sudah dipakai oleh sesi skrining.${saranNonaktif}`);
+  }
+  if (existing._count.hasil_tes > 0) {
+    throw AppError.badRequest(`Tes skrining tidak dapat dihapus karena sudah memiliki riwayat hasil skrining siswa.${saranNonaktif}`);
+  }
+  if (existing.pertanyaan.some((p) => p._count.jawaban_siswa > 0)) {
+    throw AppError.badRequest(
+      `Tes skrining tidak dapat dihapus karena butir pertanyaannya sudah memiliki riwayat jawaban siswa.${saranNonaktif}`
+    );
+  }
+
   const eksekusiHapus = async (tx) => {
-    if (tx.kategori_asesmen && typeof tx.kategori_asesmen.updateMany === "function") {
-      await tx.kategori_asesmen.updateMany({
-        where: { tes_skrining_id: id },
-        data: { tes_skrining_id: null }
-      });
-    }
+    await tx.kategori_asesmen.updateMany({ where: { tes_skrining_id: id }, data: { tes_skrining_id: null } });
 
-    // Jika ada sesi skrining yang menggunakan tes Level 1 ini, bersihkan seluruh hasilnya
-    if (tx.sesi_skrining && typeof tx.sesi_skrining.findMany === "function") {
-      const sesiTerkait = await tx.sesi_skrining.findMany({
-        where: { tes_skrining_id: id },
-        select: { id: true }
-      });
-      if (sesiTerkait.length > 0) {
-        const sesiIds = sesiTerkait.map((s) => s.id);
-        const hasilFilter = { sesi_skrining_id: { in: sesiIds } };
-        if (tx.jawaban_siswa && typeof tx.jawaban_siswa.deleteMany === "function") {
-          await tx.jawaban_siswa.deleteMany({ where: { hasil_skrining: hasilFilter } });
-        }
-        if (tx.hasil_kategori && typeof tx.hasil_kategori.deleteMany === "function") {
-          await tx.hasil_kategori.deleteMany({ where: { hasil_skrining: hasilFilter } });
-        }
-        if (tx.hasil_tes && typeof tx.hasil_tes.deleteMany === "function") {
-          await tx.hasil_tes.deleteMany({ where: { hasil_skrining: hasilFilter } });
-        }
-        if (tx.hasil_skrining && typeof tx.hasil_skrining.deleteMany === "function") {
-          await tx.hasil_skrining.deleteMany({ where: hasilFilter });
-        }
-        if (typeof tx.sesi_skrining.deleteMany === "function") {
-          await tx.sesi_skrining.deleteMany({ where: { id: { in: sesiIds } } });
-        }
-      }
-    }
-
-    if (tx.hasil_tes && typeof tx.hasil_tes.deleteMany === "function") {
-      await tx.hasil_tes.deleteMany({
-        where: { tes_skrining_id: id }
-      });
-    }
-
-    if (existing.pertanyaan?.length > 0) {
+    if (existing.pertanyaan.length > 0) {
       const pIds = existing.pertanyaan.map((p) => p.id);
-      if (tx.jawaban_siswa && typeof tx.jawaban_siswa.deleteMany === "function") {
-        await tx.jawaban_siswa.deleteMany({
-          where: { pertanyaan_id: { in: pIds } }
-        });
-      }
       // Lepas self-FK kondisi pemicu sebelum menghapus opsi dan pertanyaan
-      if (tx.pertanyaan && typeof tx.pertanyaan.updateMany === "function") {
-        await tx.pertanyaan.updateMany({
-          where: { tes_skrining_id: id },
-          data: { pemicu_pertanyaan_id: null, pemicu_opsi_id: null }
-        });
-      }
-      if (tx.opsi_jawaban && typeof tx.opsi_jawaban.deleteMany === "function") {
-        await tx.opsi_jawaban.deleteMany({
-          where: { pertanyaan_id: { in: pIds } }
-        });
-      }
-      if (tx.pertanyaan && typeof tx.pertanyaan.deleteMany === "function") {
-        await tx.pertanyaan.deleteMany({
-          where: { id: { in: pIds } }
-        });
-      }
-    }
-
-    if (tx.rentang_penilaian && typeof tx.rentang_penilaian.deleteMany === "function") {
-      await tx.rentang_penilaian.deleteMany({
-        where: { tes_skrining_id: id }
+      await tx.pertanyaan.updateMany({
+        where: { tes_skrining_id: id },
+        data: { pemicu_pertanyaan_id: null, pemicu_opsi_id: null }
       });
+      await tx.opsi_jawaban.deleteMany({ where: { pertanyaan_id: { in: pIds } } });
+      await tx.pertanyaan.deleteMany({ where: { id: { in: pIds } } });
     }
 
-    if (tx.konversi_t_score && typeof tx.konversi_t_score.deleteMany === "function") {
-      await tx.konversi_t_score.deleteMany({
-        where: { tes_skrining_id: id }
-      });
-    }
+    await tx.rentang_penilaian.deleteMany({ where: { tes_skrining_id: id } });
+    await tx.konversi_t_score.deleteMany({ where: { tes_skrining_id: id } });
 
-    return await tx.tes_skrining.delete({
-      where: { id }
-    });
+    return tx.tes_skrining.delete({ where: { id } });
   };
 
   try {

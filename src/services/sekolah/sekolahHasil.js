@@ -130,39 +130,13 @@ const tanggal = (d) => (d ? d.toISOString().slice(0, 10) : null);
  * @param {object} h
  * @param {{ sertakanResponden?: boolean, sertakanRekomendasi?: boolean }} [opsi]
  */
-export async function getDetailHasil(db, sekolahId, hasilId) {
-  const h = await db.hasil_skrining.findFirst({
-    where: { id: hasilId, sesi_skrining: { sekolah_id: sekolahId } },
-    include: {
-      siswa: { select: { nama: true, nisn: true, kelas: { select: { nama: true } } } },
-      sesi_skrining: { select: { id: true, nama: true, kode: true, tanggal_pelaksanaan: true } },
-      hasil_kategori: {
-        include: { kategori_asesmen: { select: { id: true, nama: true, urutan: true } } },
-        orderBy: { kategori_asesmen: { urutan: "asc" } }
-      },
-      hasil_tes: { include: { tes_skrining: TES }, orderBy: { id: "asc" } },
-      jawaban_siswa: {
-        include: {
-          pertanyaan: { select: { nomor_urut: true, teks: true, kategori_asesmen_id: true, tes_skrining: TES } },
-          opsi_jawaban: { select: { label: true, teks: true, skor: true } }
-        }
-      }
-    }
-  });
-  if (!h) throw AppError.notFound("Hasil skrining tidak ditemukan.");
-  // Sekolah hanya membaca hasil lengkap; dicek setelah filter sekolah agar keberadaan milik sekolah lain tidak bocor.
-  if (!h.selesai) {
-    throw AppError.notFound(
-      "Hasil skrining belum tersedia. Hasil dapat dilihat setelah orang tua menyelesaikan seluruh pengisian."
-    );
-  }
-
+export function formatDetailHasil(h, { sertakanResponden = true, sertakanRekomendasi = true } = {}) {
   const jawaban = h.jawaban_siswa
     .map((j) => ({ tes: j.pertanyaan.tes_skrining, nomor_urut: j.pertanyaan.nomor_urut, teks: j.pertanyaan.teks, opsi: j.opsi_jawaban }))
     .sort((a, b) => a.tes.level - b.tes.level || a.tes.id - b.tes.id || a.nomor_urut - b.nomor_urut);
 
   const teksTertinggi = teksSkorTertinggi(
-    (h.jawaban_siswa || [])
+    h.jawaban_siswa
       .filter((j) => j.pertanyaan.tes_skrining.level === 1)
       .map((j) => ({
         kategori_asesmen_id: j.pertanyaan.kategori_asesmen_id,
@@ -182,9 +156,8 @@ export async function getDetailHasil(db, sekolahId, hasilId) {
     status: statusHasil(h.selesai),
     waktu_mulai: h.waktu_mulai,
     waktu_selesai: h.waktu_selesai,
-    kesimpulan: h.kesimpulan,
     perlu_tindak_lanjut: perlu,
-    teks_level_1: teksLevel1(perlu),
+    teks_level_1: sertakanRekomendasi ? teksLevel1(perlu) : { arti: teksLevel1(perlu).arti },
     hasil_kategori: h.hasil_kategori.map((k) => ({
       kategori: k.kategori_asesmen,
       skor_tertinggi: k.skor_tertinggi,
@@ -192,7 +165,7 @@ export async function getDetailHasil(db, sekolahId, hasilId) {
       ambang_batas: k.ambang_batas,
       terindikasi: k.terindikasi,
       deskripsi: k.deskripsi,
-      rekomendasi: k.rekomendasi
+      ...(sertakanRekomendasi && { rekomendasi: k.rekomendasi })
     })),
     hasil_tes: h.hasil_tes
       .filter((t) => t.tes_skrining.level !== 1)
@@ -206,7 +179,7 @@ export async function getDetailHasil(db, sekolahId, hasilId) {
         t_score: angka(t.t_score),
         kategori_hasil: t.kategori_hasil,
         deskripsi_hasil: t.deskripsi_hasil,
-        rekomendasi_hasil: t.rekomendasi_hasil
+        ...(sertakanRekomendasi && { rekomendasi_hasil: t.rekomendasi_hasil })
       })),
     jawaban
   };
@@ -251,6 +224,12 @@ export async function getDetailHasil(db, sekolahId, hasilId) {
     include: INCLUDE_DETAIL_HASIL
   });
   if (!h) throw AppError.notFound("Hasil skrining tidak ditemukan.");
+  // Sekolah hanya membaca hasil lengkap; dicek setelah filter sekolah agar keberadaan milik sekolah lain tidak bocor.
+  if (!h.selesai) {
+    throw AppError.notFound(
+      "Hasil skrining belum tersedia. Hasil dapat dilihat setelah orang tua menyelesaikan seluruh pengisian."
+    );
+  }
 
-  return formatDetailHasil(h, { sertakanResponden: true, sertakanRekomendasi: true });
+  return formatDetailHasil(h);
 }

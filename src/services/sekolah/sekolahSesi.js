@@ -150,18 +150,10 @@ export async function tambahSesi(db, sekolahId, data, sekarang = new Date()) {
           tanggal_pelaksanaan,
           status: "aktif"
         },
-        include: INCLUDE_TES
+        include: { ...INCLUDE_TES, sekolah: { select: { nama: true } } }
       });
 
-      let namaSekolah = null;
-      if (db.sekolah && typeof db.sekolah.findUnique === "function") {
-        try {
-          const sk = await db.sekolah.findUnique({ where: { id: sekolahId }, select: { nama: true } });
-          namaSekolah = sk?.nama ?? null;
-        } catch {
-          namaSekolah = null;
-        }
-      }
+      const namaSekolah = baru.sekolah?.nama;
       await catatAktivitas(db, {
         kategori: "sesi",
         aktivitas: "Sesi baru dibuat",

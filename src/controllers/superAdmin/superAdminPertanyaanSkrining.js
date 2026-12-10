@@ -119,7 +119,11 @@ export async function updatePertanyaan(req, res, next) {
   try {
     const tesId = validasiIdTesSkrining(req.params.id);
     const pertanyaanId = validasiIdPertanyaan(req.params.pertanyaanId);
-    const dataInput = validasiUpdatePertanyaan(req.body);
+    const tes = await prisma.tes_skrining.findUnique({ where: { id: tesId }, select: { level: true } });
+    if (!tes) {
+      throw AppError.notFound("Tes skrining tidak ditemukan.");
+    }
+    const dataInput = validasiUpdatePertanyaan(req.body, tes.level);
 
     const data = await pertanyaanService.updatePertanyaan(prisma, tesId, pertanyaanId, dataInput);
 

@@ -38,18 +38,13 @@ test("validasiUpdatePenilaianLevel1 menerima pembaruan ambang batas numerik", ()
   assert.equal(hasil.operator, ">=");
 });
 
-test("validasiUpdatePenilaianLevel1 menerima aturan kategorikal dan memetakan ke ambang batas", () => {
-  const hasil1 = validasiUpdatePenilaianLevel1({
-    kondisi_pemicu: "nilai_ekstrem",
-    nilai_pemicu: ["ya", "tidak_tahu"]
-  });
-  assert.equal(hasil1.ambang_batas, 2);
-  assert.deepEqual(hasil1.nilai_pemicu, ["ya", "tidak_tahu"]);
+test("validasiUpdatePenilaianLevel1 mengabaikan nilai_pemicu (kolomnya sudah dihapus, ambang hanya dari ambang_batas)", () => {
+  // Dulu ["tidak"] diam-diam menyetel ambang 0 sehingga semua anak ditandai.
+  assert.throws(() => validasiUpdatePenilaianLevel1({ nilai_pemicu: ["tidak"] }), /harus memuat ambang_batas atau kondisi_pemicu/);
 
-  const hasil2 = validasiUpdatePenilaianLevel1({
-    nilai_pemicu: ["tidak"]
-  });
-  assert.equal(hasil2.ambang_batas, 0);
+  const hasil = validasiUpdatePenilaianLevel1({ ambang_batas: 2, nilai_pemicu: ["tidak"] });
+  assert.equal(hasil.ambang_batas, 2);
+  assert.equal(hasil.nilai_pemicu, undefined);
 });
 
 test("validasiUpdatePenilaianLevel1 menolak payload non-objek atau kosong", () => {
@@ -62,17 +57,6 @@ test("validasiUpdatePenilaianLevel1 menolak ambang batas dan operator tidak vali
   assert.throws(() => validasiUpdatePenilaianLevel1({ ambang_batas: -1 }), /Ambang batas harus berupa bilangan bulat non-negatif/);
   assert.throws(() => validasiUpdatePenilaianLevel1({ ambang_batas: "abc" }), /Ambang batas harus berupa angka/);
   assert.throws(() => validasiUpdatePenilaianLevel1({ ambang_batas: 2, operator: "<" }), /Operator saat ini hanya mendukung/);
-});
-
-test("validasiUpdatePenilaianLevel1 menolak nilai pemicu kategorikal di luar daftar valid", () => {
-  assert.throws(
-    () => validasiUpdatePenilaianLevel1({ nilai_pemicu: ["mungkin"] }),
-    /Nilai pemicu 'mungkin' tidak valid/
-  );
-  assert.throws(
-    () => validasiUpdatePenilaianLevel1({ nilai_pemicu: [] }),
-    /Nilai pemicu kategorikal harus berupa array teks dan tidak boleh kosong/
-  );
 });
 
 // ==========================================
