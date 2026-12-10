@@ -349,7 +349,7 @@ export async function submitLevel1(db, token) {
 
   const jawaban = await db.jawaban_siswa.findMany({
     where: { hasil_skrining_id: hasil.id, pertanyaan: { tes_skrining_id: level1.id } },
-    select: { pertanyaan_id: true, opsi_jawaban: { select: { skor: true, teks: true } } }
+    select: { pertanyaan_id: true, opsi_jawaban: { select: { skor: true } } }
   });
 
   const idDomain = [...new Set(pertanyaan.map((p) => p.kategori_asesmen_id))];
@@ -361,11 +361,7 @@ export async function submitLevel1(db, token) {
   const penilaian = nilaiKategori({
     kategori,
     pertanyaan,
-    jawaban: jawaban.map((j) => ({
-      pertanyaan_id: j.pertanyaan_id,
-      skor: j.opsi_jawaban.skor,
-      opsi_teks: j.opsi_jawaban.teks
-    }))
+    jawaban: jawaban.map((j) => ({ pertanyaan_id: j.pertanyaan_id, skor: j.opsi_jawaban.skor }))
   });
 
   // Ambang yang dipakai ikut disimpan beserta snapshot narasi interpretasi & rekomendasi,

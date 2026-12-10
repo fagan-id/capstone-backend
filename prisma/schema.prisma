@@ -115,8 +115,6 @@ model kategori_asesmen {
   id                         Int      @id @default(autoincrement())
   nama                       String   @db.VarChar(100)
   ambang_batas               Int      @db.UnsignedTinyInt
-  // Daftar teks opsi pemicu untuk domain ya_tidak (JSON array string, misal '["Ya","Tidak Tahu"]').
-  nilai_pemicu               String?  @db.VarChar(100)
   tes_skrining_id            Int?
   deskripsi                  String?  @db.Text
   rekomendasi                String?  @db.Text

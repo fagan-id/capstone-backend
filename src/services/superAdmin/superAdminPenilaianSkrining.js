@@ -9,43 +9,6 @@ import { apakahRentangOverlap } from "../../validators/superAdmin/superAdminPeni
 import { catatAktivitasTesDiperbarui } from "./activityLog.js";
 
 /**
- * Menormalkan label pilihan Ya / Tidak / Tidak Tahu.
- * @param {string} val
- * @returns {string}
- */
-export function normalisasiLabelYaTidak(val) {
-  const lower = String(val).trim().toLowerCase();
-  if (lower === "ya") return "Ya";
-  if (lower === "tidak") return "Tidak";
-  if (lower === "tidak tahu" || lower === "tidak_tahu") return "Tidak Tahu";
-  return String(val).trim();
-}
-
-/**
- * Mengurai nilai_pemicu dari kolom DB atau menurunkannya dari skor opsi >= ambang_batas.
- * @param {string|string[]|null|undefined} rawNilaiPemicu
- * @param {Array<{ teks: string, skor: number|null }>} opsiList
- * @param {number} ambangBatas
- * @returns {string[]}
- */
-export function resolveNilaiPemicuYaTidak(rawNilaiPemicu, opsiList = [], ambangBatas = 2) {
-  if (rawNilaiPemicu) {
-    try {
-      const parsed = Array.isArray(rawNilaiPemicu) ? rawNilaiPemicu : JSON.parse(rawNilaiPemicu);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return [...new Set(parsed.map(normalisasiLabelYaTidak))];
-      }
-    } catch {
-      // Abaikan bila bukan JSON valid
-    }
-  }
-  const dariSkor = (opsiList || [])
-    .filter((o) => o.skor !== null && o.skor !== undefined && o.skor >= ambangBatas)
-    .map((o) => normalisasiLabelYaTidak(o.teks));
-  return dariSkor.length > 0 ? [...new Set(dariSkor)] : ["Ya", "Tidak Tahu"];
-}
-
-/**
  * Memastikan tes skrining ada di database.
  * @param {object} db
  * @param {number} tesId
@@ -147,25 +110,22 @@ export async function getPenilaian(db, tesId) {
       const operator = hasYaTidak ? "in" : ">=";
 
       const opsiList = qList[0]?.opsi_jawaban || [];
-      const nilai_pemicu = hasYaTidak
-        ? resolveNilaiPemicuYaTidak(k.nilai_pemicu, opsiList, k.ambang_batas)
-        : undefined;
-      const pemicuSet = nilai_pemicu ? new Set(nilai_pemicu.map((v) => v.toLowerCase())) : null;
-
       const opsi_tersedia = opsiList.map((o) => ({
         label: o.label,
         teks: o.teks,
         skor: o.skor,
-        pemicu: pemicuSet
-          ? pemicuSet.has(normalisasiLabelYaTidak(o.teks).toLowerCase())
-          : (o.skor !== null && o.skor >= k.ambang_batas)
+        pemicu: o.skor >= k.ambang_batas
       }));
 
       const kondisi_pemicu = hasYaTidak
-        ? nilai_pemicu.join(", ")
+        ? "Ya, Tidak Tahu"
         : k.ambang_batas !== undefined
           ? `>= ${k.ambang_batas}`
           : "-";
+
+      const nilai_pemicu = hasYaTidak
+        ? opsi_tersedia.filter((o) => o.pemicu).map((o) => o.teks)
+        : undefined;
 
       return {
         id: k.id,
@@ -286,55 +246,34 @@ export async function updatePenilaianLevel1(db, tesId, aturanId, data) {
     throw AppError.notFound("Domain asesmen tidak ditemukan.");
   }
 
-  // 2. Tentukan ambang batas & nilai_pemicu baru
+  // 2. Tentukan ambang batas baru
   let ambang_batas = domain.ambang_batas;
-  const hasYaTidak = domainInTest.tipe_jawaban === "ya_tidak";
-  let nilaiPemicuNormal = hasYaTidak
-    ? resolveNilaiPemicuYaTidak(domain.nilai_pemicu, domainInTest.opsi_jawaban, domain.ambang_batas)
-    : undefined;
 
-  if (data.nilai_pemicu) {
-    nilaiPemicuNormal = [...new Set(data.nilai_pemicu.map(normalisasiLabelYaTidak))];
-    if (data.ambang_batas !== undefined) {
-      ambang_batas = data.ambang_batas;
-    } else {
-      const matchingOption = domainInTest.opsi_jawaban?.find((o) =>
-        nilaiPemicuNormal.some(
-          (val) =>
-            val.toLowerCase() === normalisasiLabelYaTidak(o.teks).toLowerCase() ||
-            val.toLowerCase() === o.label.toLowerCase()
-        )
-      );
-      if (matchingOption && matchingOption.skor !== null) {
-        ambang_batas = matchingOption.skor;
-      }
-    }
-  } else if (data.ambang_batas !== undefined) {
+  if (data.ambang_batas !== undefined) {
     ambang_batas = data.ambang_batas;
+  } else if (data.nilai_pemicu) {
+    // Pada format kategorikal ya_tidak, nilai pemicu "Ya" / "Tidak tahu" bersesuaian dengan ambang batas skor opsi
+    const matchingOption = domainInTest.opsi_jawaban?.find((o) =>
+      data.nilai_pemicu.some((val) => val.toLowerCase() === o.teks.toLowerCase() || val.toLowerCase() === o.label.toLowerCase())
+    );
+    if (matchingOption) {
+      ambang_batas = matchingOption.skor;
+    }
   }
 
   // 3. Simpan perubahan pada kategori_asesmen
-  const updateData = { ambang_batas };
-  if (hasYaTidak && data.nilai_pemicu) {
-    updateData.nilai_pemicu = JSON.stringify(nilaiPemicuNormal);
-  }
-
   const updated = await db.kategori_asesmen.update({
     where: { id: aturanId },
-    data: updateData
+    data: { ambang_batas }
   });
 
   await catatAktivitasTesDiperbarui(db, tesId, tes.nama);
 
+  const hasYaTidak = domainInTest.tipe_jawaban === "ya_tidak";
   const tipe_aturan = hasYaTidak ? "kategorikal" : "numerik";
   const format_jawaban = hasYaTidak ? "Ya / Tidak / Tidak Tahu" : "Skala 0-4";
-  const finalNilaiPemicu = hasYaTidak
-    ? (data.nilai_pemicu
-        ? nilaiPemicuNormal
-        : resolveNilaiPemicuYaTidak(updated.nilai_pemicu, domainInTest.opsi_jawaban, updated.ambang_batas))
-    : undefined;
   const kondisi_pemicu = hasYaTidak
-    ? finalNilaiPemicu.join(", ")
+    ? "Ya, Tidak Tahu"
     : `>= ${updated.ambang_batas}`;
 
   return {
@@ -347,7 +286,7 @@ export async function updatePenilaianLevel1(db, tesId, aturanId, data) {
     operator: hasYaTidak ? "in" : ">=",
     ambang_batas: updated.ambang_batas,
     kondisi_pemicu,
-    nilai_pemicu: finalNilaiPemicu
+    nilai_pemicu: hasYaTidak ? ["Ya", "Tidak Tahu"] : undefined
   };
 }
 

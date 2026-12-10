@@ -2136,7 +2136,7 @@
                     "{{kategori_id}}"
                   ]
                 },
-                "description": "Hanya untuk tes Level 1; `PUT` sama. `aturanId` = id domain.\n\n**Body (minimal satu):**\n\n| Field | Aturan |\n|---|---|\n| `ambang_batas` | bilangan bulat 0-255 |\n| `operator` | `>=`, `>`, `=`, `==`, `in` (`gte`→`>=`, `eq`→`=`) |\n| `kondisi_pemicu` | teks seperti `\">= 2\"`; angkanya dipakai sebagai ambang bila `ambang_batas` tidak dikirim |\n| `nilai_pemicu` | array dinamis dari `Ya`, `Tidak`, `Tidak Tahu` untuk butir ya/tidak (disimpan di DB dan dipakai langsung untuk `kondisi_pemicu` & evaluasi skor) |\n\n**Error:** `400` validasi atau domain di luar tes ini, `404` tes/domain tidak ada. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
+                "description": "Hanya untuk tes Level 1; `PUT` sama. `aturanId` = id domain.\n\n**Body (minimal satu):**\n\n| Field | Aturan |\n|---|---|\n| `ambang_batas` | bilangan bulat 0-255 |\n| `operator` | `>=`, `>`, `=`, `==`, `in` (`gte`→`>=`, `eq`→`=`) |\n| `kondisi_pemicu` | teks seperti `\">= 2\"`; angkanya dipakai sebagai ambang bila `ambang_batas` tidak dikirim |\n| `nilai_pemicu` | array dari `Ya`, `Tidak`, `Tidak Tahu` untuk butir ya/tidak |\n\n**Error:** `400` validasi atau domain di luar tes ini, `404` tes/domain tidak ada. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
               },
               "response": []
             },
