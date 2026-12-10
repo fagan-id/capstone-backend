@@ -60,6 +60,13 @@ Semua endpoint berada di bawah prefix `/api`.
 | Health | `GET /health` | publik |
 | Autentikasi | `/auth` (`login`, `logout`, `me`) | publik; `me` butuh token |
 | Skrining orang tua/wali | `/public/skrining` | publik, percobaan dialamatkan lewat token UUID |
+| Dashboard sekolah | `GET /sekolah/dashboard` | Sekolah |
+| Sesi skrining sekolah | `/sekolah/sesi` (`GET` dengan `status`, `search`, `tanggal_dari`/`tanggal_sampai`, `sort`), `/sekolah/tes` | Sekolah |
+| Hasil skrining sekolah | `GET /sekolah/sesi/:id/hasil` (hanya hasil selesai; `tahap`, `kelas_id`, `search`, `sort`, `ringkasan`), `GET /sekolah/hasil/:id` | Sekolah |
+| Ekspor PDF hasil | `GET /sekolah/hasil/:id/ekspor` (PDF), `POST /sekolah/sesi/:id/hasil/ekspor` (ZIP per anak), `POST /sekolah/sesi/ekspor` (ZIP per sesi) | Sekolah |
+| Kelas sekolah | `/sekolah/kelas` (`GET` dengan `search` dan `ringkasan`, `GET /ringkasan`, `POST` cukup `nama`, `PATCH`, `DELETE`) | Sekolah |
+| Siswa sekolah | `/sekolah/siswa` (`tanggal_lahir` opsional) | Sekolah |
+| Impor siswa | `GET /sekolah/siswa/impor/template`, `POST /sekolah/siswa/impor/pratinjau`, `POST /sekolah/siswa/impor` (form-data `file`, `.xlsx` maks 5 MB) | Sekolah |
 | Kelola sekolah | `/super-admin/sekolah` | Super Admin |
 | Tes skrining | `/super-admin/tes-skrining`, beserta `/:id/pertanyaan`, `/:id/pemetaan`, `/:id/penilaian`, `/:id/interpretasi` | Super Admin |
 | Dashboard | `/super-admin/dashboard` | Super Admin |

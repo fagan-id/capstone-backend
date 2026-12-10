@@ -12,7 +12,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/prisma.js";
 import { buatDataSeed, jalankanSeed } from "../../prisma/seedData.js";
-import { dalamTransaksiBatal } from "./helpers.js";
+import { buatSiswaUji, dalamTransaksiBatal } from "./helpers.js";
 import * as layanan from "../../src/services/public/skriningOrangTua.js";
 
 after(() => prisma.$disconnect());
@@ -28,8 +28,9 @@ async function siapkan(tx) {
   await jalankanSeed(tx, data);
 
   const sesi = await tx.sesi_skrining.findUnique({ where: { kode: data.sesi.kode } });
-  const siswa = await tx.siswa.findUnique({ where: { nisn: "0000000001" } });
-  const siswaLain = await tx.siswa.findUnique({ where: { nisn: "0000000002" } });
+  const contoh = await tx.siswa.findUnique({ where: { nisn: "0000000001" } });
+  const siswa = await buatSiswaUji(tx, contoh, "9999999701");
+  const siswaLain = await buatSiswaUji(tx, contoh, "9999999702");
   const level1 = await tx.tes_skrining.findFirst({
     where: { level: 1 },
     include: { pertanyaan: { include: { opsi_jawaban: true, kategori_asesmen: true } } }
@@ -133,8 +134,8 @@ test("ALUR 2: Siswa belum memenuhi kriteria normal (terindikasi Inatensi) -> mas
     const r = await siapkan(tx);
     const { token } = await mulai(tx, r);
 
-    // Butir 3 (Inatensi) berambang batas 1. Diisi skor 2 (indikasi ringan/sedang), butir lain skor 0.
-    await isiPenuh(tx, r, token, { 3: 2 });
+    // Butir 4 (Inatensi) berambang batas 1. Diisi skor 2 (indikasi ringan/sedang), butir lain skor 0.
+    await isiPenuh(tx, r, token, { 4: 2 });
 
     // Submit Skrining Awal
     const hasilSubmit = await layanan.submitLevel1(tx, token);
@@ -206,8 +207,8 @@ test("ALUR 3: Multi-domain terindikasi (Inatensi & Depresi) -> instrumen lanjuta
     const r = await siapkan(tx);
     const { token } = await mulai(tx, r);
 
-    // Butir 3 (Inatensi, ambang 1) skor 1 & Butir 4 (Depresi, ambang 2) skor 2
-    await isiPenuh(tx, r, token, { 3: 1, 4: 2 });
+    // Butir 4 (Inatensi, ambang 1) skor 1 & Butir 5 (Depresi, ambang 2) skor 2
+    await isiPenuh(tx, r, token, { 4: 1, 5: 2 });
 
     const submitL1 = await layanan.submitLevel1(tx, token);
     assert.equal(submitL1.selesai, false);
@@ -263,8 +264,8 @@ test("ALUR 4: Domain terindikasi tanpa instrumen Level 2 -> selesai di awal dan 
     const r = await siapkan(tx);
     const { token } = await mulai(tx, r);
 
-    // Butir 1 (Somatik, ambang 2) diisi skor 3. Somatik tidak punya instrumen lanjutan (tes_skrining_id: null).
-    await isiPenuh(tx, r, token, { 1: 3 });
+    // Butir 14 (Psikosis, ambang 1) diisi skor 3. Psikosis tidak punya instrumen lanjutan (tes_skrining_id: null).
+    await isiPenuh(tx, r, token, { 14: 3 });
 
     const submitL1 = await layanan.submitLevel1(tx, token);
 
@@ -280,8 +281,8 @@ test("ALUR 4: Domain terindikasi tanpa instrumen Level 2 -> selesai di awal dan 
       where: { hasil_skrining_id: dbHasil.id },
       include: { kategori_asesmen: true }
     });
-    const somatik = kategori.find((k) => k.kategori_asesmen.nama === "Somatik");
-    assert.equal(somatik.terindikasi, true, "Somatik harus tetap tercatat terindikasi");
-    assert.equal(somatik.skor_tertinggi, 3);
+    const psikosis = kategori.find((k) => k.kategori_asesmen.nama === "Psikosis");
+    assert.equal(psikosis.terindikasi, true, "Psikosis harus tetap tercatat terindikasi");
+    assert.equal(psikosis.skor_tertinggi, 3);
   });
 });

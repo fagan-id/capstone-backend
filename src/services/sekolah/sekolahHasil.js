@@ -4,8 +4,10 @@
  */
 
 import AppError from "../../utils/appError.js";
+import { teksLevel1 } from "./teksHasil.js";
 
 const statusHasil = (selesai) => (selesai ? "selesai" : "belum_selesai");
+const LEVEL_2 = { tes_skrining: { level: 2 } };
 
 /**
  * Nomor HP ke format https://wa.me/<nomor>: hanya angka, awalan 0 diganti 62.
@@ -21,38 +23,63 @@ export function nomorWa(nomor) {
  * @param {object} db
  * @param {number} sekolahId
  * @param {number} sesiId
- * @param {{ page: number, limit: number, search?: string, status?: "selesai" | "belum_selesai" }} params
+ * Daftar hasil satu sesi. Hanya hasil yang sudah selesai seluruh tahapnya; yang masih mengisi hanya terhitung
+ * di `sesi.jumlah_belum_selesai`.
+ * @param {{ page: number, limit: number, search?: string, tahap?: "level_1" | "level_1_dan_2",
+ *   kelas_id?: number, sort?: "asc" | "desc" }} params
  */
-export async function getDaftarHasil(db, sekolahId, sesiId, { page = 1, limit = 10, search, status }) {
+export async function getDaftarHasil(db, sekolahId, sesiId, { page = 1, limit = 10, search, tahap, kelas_id, sort = "asc" }) {
   const sesi = await db.sesi_skrining.findFirst({
     where: { id: sesiId, sekolah_id: sekolahId },
-    select: { id: true, nama: true, kode: true, status: true }
+    select: { id: true, nama: true, kode: true, status: true, tanggal_pelaksanaan: true }
   });
   if (!sesi) throw AppError.notFound("Sesi skrining tidak ditemukan.");
 
-  const where = { sesi_skrining_id: sesiId };
-  if (status) where.selesai = status === "selesai";
-  if (search) where.siswa = { nama: { contains: search } };
+  const selesai = { sesi_skrining_id: sesiId, selesai: true };
+  const where = { ...selesai };
+  if (search || kelas_id !== undefined) {
+    where.siswa = {};
+    if (search) where.siswa.nama = { contains: search };
+    if (kelas_id !== undefined) where.siswa.kelas_id = kelas_id;
+  }
+  if (tahap === "level_1_dan_2") where.hasil_tes = { some: LEVEL_2 };
+  if (tahap === "level_1") where.hasil_tes = { none: LEVEL_2 };
 
-  const [jumlah_peserta, total, items] = await Promise.all([
+  // Ringkasan sengaja tanpa filter daftar.
+  const [jumlah_peserta, jumlah_selesai, jumlah_level_2, total, items] = await Promise.all([
     db.hasil_skrining.count({ where: { sesi_skrining_id: sesiId } }),
+    db.hasil_skrining.count({ where: selesai }),
+    db.hasil_skrining.count({ where: { ...selesai, hasil_tes: { some: LEVEL_2 } } }),
     db.hasil_skrining.count({ where }),
     db.hasil_skrining.findMany({
       where,
-      select: { id: true, selesai: true, siswa: { select: { nama: true, kelas: { select: { nama: true } } } } },
-      orderBy: [{ created_at: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        siswa: { select: { nama: true, kelas_id: true, kelas: { select: { nama: true } } } },
+        _count: { select: { hasil_tes: { where: LEVEL_2 } } }
+      },
+      orderBy: [{ siswa: { nama: sort } }, { id: "asc" }],
       skip: (page - 1) * limit,
       take: limit
     })
   ]);
 
   return {
-    sesi: { ...sesi, jumlah_peserta },
+    sesi: {
+      ...sesi,
+      tanggal_pelaksanaan: tanggal(sesi.tanggal_pelaksanaan),
+      jumlah_peserta,
+      jumlah_selesai,
+      jumlah_belum_selesai: jumlah_peserta - jumlah_selesai
+    },
+    ringkasan: { level_1: jumlah_selesai, level_2: jumlah_level_2 },
     items: items.map((h) => ({
       id: h.id,
       // Kelas saat ini, bukan kelas saat skrining; skema belum menyimpannya (Q21).
-      siswa: { nama: h.siswa.nama, kelas: h.siswa.kelas.nama },
-      status: statusHasil(h.selesai)
+      siswa: { nama: h.siswa.nama, kelas: h.siswa.kelas.nama, kelas_id: h.siswa.kelas_id },
+      tahap: h._count.hasil_tes > 0 ? "level_1_dan_2" : "level_1",
+      // Tetap dikirim untuk frontend lama; daftar hanya berisi hasil selesai.
+      status: "selesai"
     })),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 }
   };
@@ -103,8 +130,34 @@ const tanggal = (d) => (d ? d.toISOString().slice(0, 10) : null);
  * @param {object} h
  * @param {{ sertakanResponden?: boolean, sertakanRekomendasi?: boolean }} [opsi]
  */
-export function formatDetailHasil(h, { sertakanResponden = true, sertakanRekomendasi = true } = {}) {
-  const jawaban = (h.jawaban_siswa || [])
+export async function getDetailHasil(db, sekolahId, hasilId) {
+  const h = await db.hasil_skrining.findFirst({
+    where: { id: hasilId, sesi_skrining: { sekolah_id: sekolahId } },
+    include: {
+      siswa: { select: { nama: true, nisn: true, kelas: { select: { nama: true } } } },
+      sesi_skrining: { select: { id: true, nama: true, kode: true, tanggal_pelaksanaan: true } },
+      hasil_kategori: {
+        include: { kategori_asesmen: { select: { id: true, nama: true, urutan: true } } },
+        orderBy: { kategori_asesmen: { urutan: "asc" } }
+      },
+      hasil_tes: { include: { tes_skrining: TES }, orderBy: { id: "asc" } },
+      jawaban_siswa: {
+        include: {
+          pertanyaan: { select: { nomor_urut: true, teks: true, kategori_asesmen_id: true, tes_skrining: TES } },
+          opsi_jawaban: { select: { label: true, teks: true, skor: true } }
+        }
+      }
+    }
+  });
+  if (!h) throw AppError.notFound("Hasil skrining tidak ditemukan.");
+  // Sekolah hanya membaca hasil lengkap; dicek setelah filter sekolah agar keberadaan milik sekolah lain tidak bocor.
+  if (!h.selesai) {
+    throw AppError.notFound(
+      "Hasil skrining belum tersedia. Hasil dapat dilihat setelah orang tua menyelesaikan seluruh pengisian."
+    );
+  }
+
+  const jawaban = h.jawaban_siswa
     .map((j) => ({ tes: j.pertanyaan.tes_skrining, nomor_urut: j.pertanyaan.nomor_urut, teks: j.pertanyaan.teks, opsi: j.opsi_jawaban }))
     .sort((a, b) => a.tes.level - b.tes.level || a.tes.id - b.tes.id || a.nomor_urut - b.nomor_urut);
 
@@ -120,49 +173,41 @@ export function formatDetailHasil(h, { sertakanResponden = true, sertakanRekomen
   );
 
   const s = h.sesi_skrining;
+  const perlu = perluTindakLanjut(h.hasil_kategori);
 
   const hasil = {
     id: h.id,
-    // Kelas saat ini, bukan kelas saat skrining; skema belum menyimpannya (Q21).
     siswa: { nama: h.siswa.nama, nisn: h.siswa.nisn, kelas: h.siswa.kelas.nama },
     sesi: { id: s.id, nama: s.nama, kode: s.kode, tanggal_pelaksanaan: tanggal(s.tanggal_pelaksanaan) },
     status: statusHasil(h.selesai),
     waktu_mulai: h.waktu_mulai,
     waktu_selesai: h.waktu_selesai,
-    perlu_tindak_lanjut: perluTindakLanjut(h.hasil_kategori || []),
-    hasil_kategori: (h.hasil_kategori || []).map((k) => {
-      const item = {
-        kategori: k.kategori_asesmen,
-        skor_tertinggi: k.skor_tertinggi,
-        skor_tertinggi_teks: teksTertinggi.get(k.kategori_asesmen.id) ?? null,
-        ambang_batas: k.ambang_batas,
-        terindikasi: k.terindikasi,
-        deskripsi: k.deskripsi
-      };
-      if (sertakanRekomendasi) {
-        item.rekomendasi = k.rekomendasi;
-      }
-      return item;
-    }),
-    hasil_tes: (h.hasil_tes || [])
+    kesimpulan: h.kesimpulan,
+    perlu_tindak_lanjut: perlu,
+    teks_level_1: teksLevel1(perlu),
+    hasil_kategori: h.hasil_kategori.map((k) => ({
+      kategori: k.kategori_asesmen,
+      skor_tertinggi: k.skor_tertinggi,
+      skor_tertinggi_teks: teksTertinggi.get(k.kategori_asesmen.id) ?? null,
+      ambang_batas: k.ambang_batas,
+      terindikasi: k.terindikasi,
+      deskripsi: k.deskripsi,
+      rekomendasi: k.rekomendasi
+    })),
+    hasil_tes: h.hasil_tes
       .filter((t) => t.tes_skrining.level !== 1)
-      .map((t) => {
-        const item = {
-          tes: { id: t.tes_skrining.id, nama: t.tes_skrining.nama },
-          selesai: t.selesai,
-          metode_skoring: t.metode_skoring,
-          total_skor: t.total_skor,
-          skor_prorata: t.skor_prorata,
-          rata_rata: angka(t.rata_rata),
-          t_score: angka(t.t_score),
-          kategori_hasil: t.kategori_hasil,
-          deskripsi_hasil: t.deskripsi_hasil
-        };
-        if (sertakanRekomendasi) {
-          item.rekomendasi_hasil = t.rekomendasi_hasil;
-        }
-        return item;
-      }),
+      .map((t) => ({
+        tes: { id: t.tes_skrining.id, nama: t.tes_skrining.nama },
+        selesai: t.selesai,
+        metode_skoring: t.metode_skoring,
+        total_skor: t.total_skor,
+        skor_prorata: t.skor_prorata,
+        rata_rata: angka(t.rata_rata),
+        t_score: angka(t.t_score),
+        kategori_hasil: t.kategori_hasil,
+        deskripsi_hasil: t.deskripsi_hasil,
+        rekomendasi_hasil: t.rekomendasi_hasil
+      })),
     jawaban
   };
 
