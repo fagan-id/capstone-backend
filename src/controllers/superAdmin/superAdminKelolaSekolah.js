@@ -1,10 +1,9 @@
 /**
  * Controller Rute Super Admin - Kelola Sekolah.
- * Mengorkestrasi validasi masukan, pemanggilan layanan, dan respon API untuk fitur CRU Sekolah.
+ * Mengorkestrasi validasi masukan, pemanggilan layanan, dan respon API untuk fitur CRUD Sekolah.
  */
 
 import ApiResponse from "../../utils/apiResponse.js";
-import AppError from "../../utils/appError.js";
 import { prisma } from "../../lib/prisma.js";
 import * as sekolahService from "../../services/superAdmin/superAdminKelolaSekolah.js";
 import {
@@ -93,9 +92,20 @@ export async function updateSekolah(req, res, next) {
 }
 
 /**
- * Handler penolakan operasi DELETE.
- * Memastikan fitur kelola sekolah tidak mengizinkan penghapusan (CRU tanpa Delete).
+ * DELETE /api/super-admin/sekolah/:id
+ * Menghapus data sekolah beserta seluruh data terkaitnya.
  */
-export function hapusSekolahDilarang(req, res, next) {
-  return next(new AppError("Operasi hapus sekolah tidak diizinkan.", 405));
+export async function hapusSekolah(req, res, next) {
+  try {
+    const id = validasiIdSekolah(req.params.id);
+    const data = await sekolahService.hapusSekolah(prisma, id);
+
+    return ApiResponse.success(res, {
+      statusCode: 200,
+      message: "Sekolah berhasil dihapus.",
+      data
+    });
+  } catch (err) {
+    next(err);
+  }
 }

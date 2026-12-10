@@ -5,6 +5,7 @@
  */
 
 import AppError from "../../utils/appError.js";
+import { catatAktivitasTesDiperbarui } from "./activityLog.js";
 
 /**
  * Memastikan tes skrining ada dan bertipe Level 1.
@@ -469,6 +470,8 @@ export async function updatePemetaan(db, tesId, items) {
   });
 
   // 5. Ambil data hasil pembaruan
+  await catatAktivitasTesDiperbarui(db, tesId);
+
   const updatedDomains = await db.kategori_asesmen.findMany({
     where: { id: { in: items.map((i) => i.kategori_id) } },
     include: {

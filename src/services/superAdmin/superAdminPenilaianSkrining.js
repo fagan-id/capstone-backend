@@ -6,6 +6,7 @@
 
 import AppError from "../../utils/appError.js";
 import { apakahRentangOverlap } from "../../validators/superAdmin/superAdminPenilaianSkrining.js";
+import { catatAktivitasTesDiperbarui } from "./activityLog.js";
 
 /**
  * Memastikan tes skrining ada di database.
@@ -266,6 +267,8 @@ export async function updatePenilaianLevel1(db, tesId, aturanId, data) {
     data: { ambang_batas }
   });
 
+  await catatAktivitasTesDiperbarui(db, tesId, tes.nama);
+
   const hasYaTidak = domainInTest.tipe_jawaban === "ya_tidak";
   const tipe_aturan = hasYaTidak ? "kategorikal" : "numerik";
   const format_jawaban = hasYaTidak ? "Ya / Tidak / Tidak Tahu" : "Skala 0-4";
@@ -331,6 +334,8 @@ export async function tambahRentangLevel2(db, tesId, data) {
   const minVal = Number(baru.skor_min);
   const maxVal = baru.skor_max !== null ? Number(baru.skor_max) : null;
   const rentang_label = maxVal !== null ? `${minVal} - ${maxVal}` : `>= ${minVal}`;
+
+  await catatAktivitasTesDiperbarui(db, tesId, tes.nama);
 
   return {
     id: baru.id,
@@ -399,6 +404,8 @@ export async function updateRentangLevel2(db, tesId, aturanId, data) {
   });
 
   const rentang_label = maxVal !== null ? `${minVal} - ${maxVal}` : `>= ${minVal}`;
+
+  await catatAktivitasTesDiperbarui(db, tesId, tes.nama);
 
   return {
     id: updated.id,
@@ -470,6 +477,8 @@ export async function updateBatchRentangLevel2(db, tesId, items) {
     return createdList;
   });
 
+  await catatAktivitasTesDiperbarui(db, tesId, tes.nama);
+
   return hasil.map((r) => {
     const minVal = Number(r.skor_min);
     const maxVal = r.skor_max !== null ? Number(r.skor_max) : null;
@@ -512,6 +521,8 @@ export async function hapusRentangLevel2(db, tesId, aturanId) {
   await db.rentang_penilaian.delete({
     where: { id: aturanId }
   });
+
+  await catatAktivitasTesDiperbarui(db, tesId, tes.nama);
 
   return {
     id: aturanId,

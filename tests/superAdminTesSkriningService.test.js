@@ -445,45 +445,78 @@ test("tesSkriningService.hapusTesSkrining berhasil menghapus tes tanpa relasi te
   assert.equal(deletedId, 1);
 });
 
-test("tesSkriningService.hapusTesSkrining menolak penghapusan tes yang memiliki riwayat hasil skrining (400)", async () => {
+test("tesSkriningService.hapusTesSkrining menghapus permanen beserta riwayat hasil dan jawaban (cascade)", async () => {
   const existing = {
     id: 1,
     nama: "Tes Pernah Dikerjakan Siswa",
-    _count: { hasil_tes: 14, pertanyaan: 25 },
-    pertanyaan: []
+    pertanyaan: [{ id: 101 }]
   };
 
+  const panggilan = [];
   const mockDb = {
     tes_skrining: {
-      findUnique: async () => existing
-    }
+      findUnique: async () => existing,
+      delete: async ({ where }) => {
+        panggilan.push(`tes.delete:${where.id}`);
+        return existing;
+      }
+    },
+    kategori_asesmen: {
+      updateMany: async () => panggilan.push("kategori.unlink")
+    },
+    sesi_skrining: {
+      findMany: async () => [{ id: 55 }],
+      deleteMany: async () => panggilan.push("sesi.deleteMany")
+    },
+    hasil_kategori: {
+      deleteMany: async () => panggilan.push("hasil_kategori.deleteMany")
+    },
+    hasil_tes: {
+      deleteMany: async () => panggilan.push("hasil_tes.deleteMany")
+    },
+    hasil_skrining: {
+      deleteMany: async () => panggilan.push("hasil_skrining.deleteMany")
+    },
+    jawaban_siswa: {
+      deleteMany: async () => panggilan.push("jawaban_siswa.deleteMany")
+    },
+    pertanyaan: {
+      updateMany: async () => panggilan.push("pertanyaan.clearPemicu"),
+      deleteMany: async () => panggilan.push("pertanyaan.deleteMany")
+    },
+    opsi_jawaban: {
+      deleteMany: async () => panggilan.push("opsi_jawaban.deleteMany")
+    },
+    rentang_penilaian: {
+      deleteMany: async () => panggilan.push("rentang_penilaian.deleteMany")
+    },
+    konversi_t_score: {
+      deleteMany: async () => panggilan.push("konversi_t_score.deleteMany")
+    },
+    $transaction: async (fn) => await fn(mockDb)
   };
 
-  await assert.rejects(
-    async () => tesSkriningService.hapusTesSkrining(mockDb, 1),
-    (err) => err.statusCode === 400 && /memiliki riwayat hasil skrining siswa/.test(err.message)
-  );
+  const hasil = await tesSkriningService.hapusTesSkrining(mockDb, 1);
+  assert.equal(hasil.id, 1);
+  assert.ok(panggilan.includes("kategori.unlink"));
+  assert.ok(panggilan.includes("sesi.deleteMany"));
+  assert.ok(panggilan.includes("hasil_tes.deleteMany"));
+  assert.ok(panggilan.includes("jawaban_siswa.deleteMany"));
+  assert.ok(panggilan.includes("opsi_jawaban.deleteMany"));
+  assert.ok(panggilan.includes("pertanyaan.deleteMany"));
+  assert.ok(panggilan.includes("tes.delete:1"));
 });
 
-test("tesSkriningService.hapusTesSkrining menolak penghapusan jika butir soal sudah ada jawaban siswa (400)", async () => {
-  const existing = {
-    id: 1,
-    nama: "Tes dengan Jawaban Siswa",
-    _count: { hasil_tes: 0, pertanyaan: 2 },
-    pertanyaan: [
-      { id: 101, _count: { jawaban_siswa: 5 } }
-    ]
-  };
-
+test("tesSkriningService.hapusTesSkrining melempar 404 jika tes tidak ditemukan", async () => {
   const mockDb = {
     tes_skrining: {
-      findUnique: async () => existing
+      findUnique: async () => null
     }
   };
 
   await assert.rejects(
-    async () => tesSkriningService.hapusTesSkrining(mockDb, 1),
-    (err) => err.statusCode === 400 && /memiliki riwayat jawaban siswa/.test(err.message)
+    async () => tesSkriningService.hapusTesSkrining(mockDb, 999),
+    (err) => err.statusCode === 404 && /tidak ditemukan/.test(err.message)
   );
 });
 

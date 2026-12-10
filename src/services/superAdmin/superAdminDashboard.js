@@ -1,6 +1,7 @@
 /**
  * Layanan Fitur Dashboard Super Admin.
- * Menghitung ringkasan statistik KPI dan menyusun feed aktivitas platform terbaru.
+ * Menghitung ringkasan statistik KPI dan menyusun feed aktivitas platform terbaru
+ * dari tabel activity_logs (dengan fallback agregasi bila tabel log masih kosong).
  */
 
 /**
@@ -23,15 +24,11 @@ function formatTanggalAktivitas(date) {
 }
 
 /**
- * Mengambil data ringkasan KPI dan aktivitas terbaru untuk Dashboard Super Admin.
+ * Menghitung statistik KPI Dashboard Super Admin.
  *
  * @param {object} db Prisma client / transaction
- * @param {{ page: number, limit: number, kategori?: string }} query
  */
-export async function getDashboardData(db, query = { page: 1, limit: 5 }) {
-  const { page = 1, limit = 5, kategori } = query;
-
-  // 1. Eksekusi hitungan KPI utama
+export async function getDashboardStats(db) {
   const [totalSekolah, sekolahAktif, sekolahNonaktif, sesiAktif, totalSesi, totalSiswa] =
     await Promise.all([
       db.sekolah ? db.sekolah.count() : 0,
@@ -42,7 +39,6 @@ export async function getDashboardData(db, query = { page: 1, limit: 5 }) {
       db.siswa ? db.siswa.count() : 0
     ]);
 
-  // Hitung jumlah siswa yang telah diskrining (hasil skrining yang telah selesai)
   let totalSiswaDiskrining = 0;
   if (db.hasil_skrining && typeof db.hasil_skrining.findMany === "function") {
     try {
@@ -53,137 +49,12 @@ export async function getDashboardData(db, query = { page: 1, limit: 5 }) {
       });
       totalSiswaDiskrining = hasilSelesai.length;
     } catch {
-      // Fallback count biasa jika distinct mock belum lengkap
       if (typeof db.hasil_skrining.count === "function") {
         totalSiswaDiskrining = await db.hasil_skrining.count({ where: { selesai: true } }).catch(() => 0);
       }
     }
   }
 
-  // 2. Kumpulkan feed aktivitas terbaru lintas entitas
-  const daftarAktivitas = [];
-
-  // A. Aktivitas Sekolah (Sekolah Baru & Sekolah Dinonaktifkan)
-  if (db.sekolah && typeof db.sekolah.findMany === "function" && (!kategori || kategori === "sekolah")) {
-    try {
-      const sekolahList = await db.sekolah.findMany({
-        select: { id: true, nama: true, created_at: true, updated_at: true, aktif: true },
-        orderBy: { created_at: "desc" },
-        take: 20
-      });
-
-      for (const s of sekolahList) {
-        // Sekolah baru ditambahkan
-        if (s.created_at) {
-          daftarAktivitas.push({
-            id: `sekolah-created-${s.id}`,
-            tipe: "sekolah",
-            aktivitas: "Sekolah baru ditambahkan",
-            detail: s.nama,
-            tanggal: new Date(s.created_at),
-            tanggal_format: formatTanggalAktivitas(s.created_at),
-            status: "Baru",
-            badge: "Baru",
-            badge_color: "green"
-          });
-        }
-
-        // Sekolah dinonaktifkan (jika berstatus nonaktif dan pernah diperbarui)
-        if (!s.aktif && s.updated_at && s.created_at && s.updated_at > s.created_at) {
-          daftarAktivitas.push({
-            id: `sekolah-deactivated-${s.id}`,
-            tipe: "sekolah",
-            aktivitas: "Sekolah dinonaktifkan",
-            detail: s.nama,
-            tanggal: new Date(s.updated_at),
-            tanggal_format: formatTanggalAktivitas(s.updated_at),
-            status: "Nonaktif",
-            badge: "Nonaktif",
-            badge_color: "red"
-          });
-        }
-      }
-    } catch {
-      // Abaikan jika tabel tidak tersedia
-    }
-  }
-
-  // B. Aktivitas Tes Skrining (Tes Skrining Diperbarui / Dibuat)
-  if (db.tes_skrining && typeof db.tes_skrining.findMany === "function" && (!kategori || kategori === "tes")) {
-    try {
-      const tesList = await db.tes_skrining.findMany({
-        select: { id: true, nama: true, updated_at: true, created_at: true },
-        orderBy: { updated_at: "desc" },
-        take: 15
-      });
-
-      for (const t of tesList) {
-        const waktu = t.updated_at || t.created_at;
-        if (waktu) {
-          daftarAktivitas.push({
-            id: `tes-updated-${t.id}`,
-            tipe: "tes",
-            aktivitas: "Tes Skrining diperbarui",
-            detail: t.nama,
-            tanggal: new Date(waktu),
-            tanggal_format: formatTanggalAktivitas(waktu),
-            status: "Diperbarui",
-            badge: "Diperbarui",
-            badge_color: "blue"
-          });
-        }
-      }
-    } catch {
-      // Abaikan jika tabel tidak tersedia
-    }
-  }
-
-  // C. Aktivitas Sesi Skrining (Sesi Baru Dibuat)
-  if (db.sesi_skrining && typeof db.sesi_skrining.findMany === "function" && (!kategori || kategori === "sesi")) {
-    try {
-      const sesiList = await db.sesi_skrining.findMany({
-        select: {
-          id: true,
-          nama: true,
-          created_at: true,
-          status: true,
-          sekolah: { select: { nama: true } }
-        },
-        orderBy: { created_at: "desc" },
-        take: 15
-      });
-
-      for (const ss of sesiList) {
-        if (ss.created_at) {
-          const detailSekolah = ss.sekolah?.nama ? `${ss.sekolah.nama} — ${ss.nama}` : ss.nama;
-          daftarAktivitas.push({
-            id: `sesi-created-${ss.id}`,
-            tipe: "sesi",
-            aktivitas: "Sesi baru dibuat",
-            detail: detailSekolah,
-            tanggal: new Date(ss.created_at),
-            tanggal_format: formatTanggalAktivitas(ss.created_at),
-            status: "Sesi Baru",
-            badge: "Sesi Baru",
-            badge_color: "orange"
-          });
-        }
-      }
-    } catch {
-      // Abaikan jika tabel tidak tersedia
-    }
-  }
-
-  // 3. Urutkan seluruh aktivitas secara deterministik (tanggal desc)
-  daftarAktivitas.sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime());
-
-  // 4. Paginasi aktivitas
-  const totalItems = daftarAktivitas.length;
-  const totalPages = Math.ceil(totalItems / limit) || 1;
-  const startIndex = (page - 1) * limit;
-  const paginatedAktivitas = daftarAktivitas.slice(startIndex, startIndex + limit);
-
-  // 5. Susun format response terstruktur sesuai referensi UI
   return {
     statistik: {
       total_sekolah: totalSekolah,
@@ -219,7 +90,132 @@ export async function getDashboardData(db, query = { page: 1, limit: 5 }) {
         nilai: totalSiswaDiskrining,
         deskripsi: "Siswa yang telah diskrining"
       }
-    ],
+    ]
+  };
+}
+
+/**
+ * Mengambil feed aktivitas fallback dari tabel entitas bila tabel activity_logs belum terisi.
+ * @param {object} db
+ * @param {{ page: number, limit: number, kategori?: string }} query
+ */
+async function getAktivitasFallback(db, { page, limit, kategori }) {
+  const daftarAktivitas = [];
+
+  if (db.sekolah && typeof db.sekolah.findMany === "function" && (!kategori || kategori === "sekolah")) {
+    try {
+      const sekolahList = await db.sekolah.findMany({
+        select: { id: true, nama: true, created_at: true, updated_at: true, aktif: true },
+        orderBy: { created_at: "desc" },
+        take: 20
+      });
+
+      for (const s of sekolahList) {
+        if (s.created_at) {
+          daftarAktivitas.push({
+            id: `sekolah-created-${s.id}`,
+            tipe: "sekolah",
+            aktivitas: "Sekolah baru ditambahkan",
+            detail: s.nama,
+            tanggal: new Date(s.created_at),
+            tanggal_format: formatTanggalAktivitas(s.created_at),
+            status: "Baru",
+            badge: "Baru",
+            badge_color: "green"
+          });
+        }
+
+        if (!s.aktif && s.updated_at && s.created_at && s.updated_at > s.created_at) {
+          daftarAktivitas.push({
+            id: `sekolah-deactivated-${s.id}`,
+            tipe: "sekolah",
+            aktivitas: "Sekolah dinonaktifkan",
+            detail: s.nama,
+            tanggal: new Date(s.updated_at),
+            tanggal_format: formatTanggalAktivitas(s.updated_at),
+            status: "Nonaktif",
+            badge: "Nonaktif",
+            badge_color: "red"
+          });
+        }
+      }
+    } catch {
+      // Abaikan jika tabel tidak tersedia
+    }
+  }
+
+  if (db.tes_skrining && typeof db.tes_skrining.findMany === "function" && (!kategori || kategori === "tes")) {
+    try {
+      const tesList = await db.tes_skrining.findMany({
+        select: { id: true, nama: true, updated_at: true, created_at: true },
+        orderBy: { updated_at: "desc" },
+        take: 15
+      });
+
+      for (const t of tesList) {
+        const waktu = t.updated_at || t.created_at;
+        if (waktu) {
+          daftarAktivitas.push({
+            id: `tes-updated-${t.id}`,
+            tipe: "tes",
+            aktivitas: "Tes Skrining diperbarui",
+            detail: t.nama,
+            tanggal: new Date(waktu),
+            tanggal_format: formatTanggalAktivitas(waktu),
+            status: "Diperbarui",
+            badge: "Diperbarui",
+            badge_color: "blue"
+          });
+        }
+      }
+    } catch {
+      // Abaikan jika tabel tidak tersedia
+    }
+  }
+
+  if (db.sesi_skrining && typeof db.sesi_skrining.findMany === "function" && (!kategori || kategori === "sesi")) {
+    try {
+      const sesiList = await db.sesi_skrining.findMany({
+        select: {
+          id: true,
+          nama: true,
+          created_at: true,
+          status: true,
+          sekolah: { select: { nama: true } }
+        },
+        orderBy: { created_at: "desc" },
+        take: 15
+      });
+
+      for (const ss of sesiList) {
+        if (ss.created_at) {
+          const detailSekolah = ss.sekolah?.nama ? `${ss.sekolah.nama} — ${ss.nama}` : ss.nama;
+          daftarAktivitas.push({
+            id: `sesi-created-${ss.id}`,
+            tipe: "sesi",
+            aktivitas: "Sesi baru dibuat",
+            detail: detailSekolah,
+            tanggal: new Date(ss.created_at),
+            tanggal_format: formatTanggalAktivitas(ss.created_at),
+            status: "Sesi Baru",
+            badge: "Sesi Baru",
+            badge_color: "orange"
+          });
+        }
+      }
+    } catch {
+      // Abaikan jika tabel tidak tersedia
+    }
+  }
+
+  daftarAktivitas.sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime());
+
+  const totalItems = daftarAktivitas.length;
+  const totalPages = Math.ceil(totalItems / limit) || 1;
+  const startIndex = (page - 1) * limit;
+  const paginatedAktivitas = daftarAktivitas.slice(startIndex, startIndex + limit);
+
+  return {
     aktivitas_terbaru: paginatedAktivitas.map((a) => ({
       id: a.id,
       aktivitas: a.aktivitas,
@@ -236,5 +232,83 @@ export async function getDashboardData(db, query = { page: 1, limit: 5 }) {
       total_items: totalItems,
       total_pages: totalPages
     }
+  };
+}
+
+/**
+ * Mengambil feed aktivitas terbaru dengan pagination dan filter kategori.
+ * Membaca dari tabel activity_logs bila tersedia dan sudah memiliki catatan;
+ * jatuh ke agregasi dinamis bila tabel activity_logs kosong atau belum tersedia pada mock.
+ *
+ * @param {object} db Prisma client / transaction
+ * @param {{ page?: number, limit?: number, kategori?: string }} query
+ */
+export async function getDashboardActivities(db, query = { page: 1, limit: 5 }) {
+  const { page = 1, limit = 5, kategori } = query;
+
+  if (
+    db.activity_logs &&
+    typeof db.activity_logs.count === "function" &&
+    typeof db.activity_logs.findMany === "function"
+  ) {
+    try {
+      const totalGlobal = await db.activity_logs.count();
+      if (totalGlobal > 0) {
+        const where = kategori ? { kategori } : {};
+        const [totalItems, rows] = await Promise.all([
+          db.activity_logs.count({ where }),
+          db.activity_logs.findMany({
+            where,
+            orderBy: [{ created_at: "desc" }, { id: "desc" }],
+            skip: (page - 1) * limit,
+            take: limit
+          })
+        ]);
+
+        const totalPages = Math.ceil(totalItems / limit) || 1;
+
+        return {
+          aktivitas_terbaru: rows.map((row) => ({
+            id: row.id,
+            kategori: row.kategori,
+            aktivitas: row.aktivitas,
+            detail: row.detail,
+            tanggal: new Date(row.created_at).toISOString(),
+            tanggal_format: formatTanggalAktivitas(row.created_at),
+            status: row.status,
+            badge: row.status,
+            badge_color: row.badge_color
+          })),
+          pagination: {
+            page,
+            limit,
+            total_items: totalItems,
+            total_pages: totalPages
+          }
+        };
+      }
+    } catch {
+      // Jatuh ke fallback bila tabel belum tersedia
+    }
+  }
+
+  return getAktivitasFallback(db, { page, limit, kategori });
+}
+
+/**
+ * Mengambil data ringkasan KPI dan aktivitas terbaru sekaligus untuk Dashboard Super Admin.
+ *
+ * @param {object} db Prisma client / transaction
+ * @param {{ page: number, limit: number, kategori?: string }} query
+ */
+export async function getDashboardData(db, query = { page: 1, limit: 5 }) {
+  const [stats, activities] = await Promise.all([
+    getDashboardStats(db),
+    getDashboardActivities(db, query)
+  ]);
+
+  return {
+    ...stats,
+    ...activities
   };
 }

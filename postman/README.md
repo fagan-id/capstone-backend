@@ -39,6 +39,7 @@ Variabel koleksi di file koleksi hanya cadangan untuk Postman tanpa environment;
 |---|---|
 | Sistem | health check |
 | Autentikasi | login, profil saya, logout |
+| Referensi Wilayah | provinsi, kabupaten/kota, kecamatan (`/api/regions/*`) |
 | Skrining Publik | 10 langkah, dari validasi kode sesi sampai pengiriman bagian lanjutan |
 | Sekolah | login sekolah, dashboard, kelas (termasuk ringkasan), siswa, sesi skrining, hasil skrining, impor siswa dari Excel, ekspor PDF hasil, serta sub-folder *Contoh Filter* (45 request) |
 | Super Admin | dashboard, kelola sekolah, akhiri sesi, tes skrining, pertanyaan, pemetaan domain, penilaian, interpretasi (38 request) |
@@ -117,6 +118,22 @@ Sesi `ABC123` tetap kosong, sehingga alur *Skrining Publik* bisa dicoba dari awa
 3. Request tulis (tambah, ubah, hapus) benar-benar mengubah database. Jalankan di database pengembangan.
 
 *GET Daftar Tes Skrining* menyimpan tes Level 2 pertama ke `tes_l2_id`. Untuk melihat tabel konversi T-Score di *GET Konfigurasi Penilaian*, ganti `tes_l2_id` dengan id instrumen Depresi, Kemarahan, atau Kecemasan.
+### Kelola Sekolah: Tambah / Perbarui
+
+Request **Tambah Sekolah** kini mengikuti form Informasi Sekolah + Informasi Akun Sekolah. Field wajib:
+
+| Field | Aturan |
+|---|---|
+| `nama` | 3-150 karakter |
+| `npsn` | tepat 8 digit angka |
+| `alamat` | maks 255 |
+| `provinsi` | maks 100 |
+| `kabupaten_kota` | maks 100 (field JSON bisa `kabupaten_kota` atau `kabupatenKota`) |
+| `kecamatan` | maks 100 |
+| `email` | format email |
+| `password` | minimal 6 karakter |
+
+Sedangkan `aktif`, `username`, dan `kontak_telepon` opsional. Update (`PUT`/`PATCH`) bersifat parsial; bila `alamat`, `provinsi`, `kabupaten_kota`, atau `kecamatan` dikirim, nilainya tidak boleh kosong.
 
 Tidak ada alias `/api/admin/...`; prefix tersebut mengembalikan 404. Logout hanya lewat `POST /api/auth/logout`.
 

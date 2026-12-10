@@ -5,6 +5,7 @@
  */
 
 import AppError from "../../utils/appError.js";
+import { catatAktivitasTesDiperbarui } from "./activityLog.js";
 
 /**
  * Format objek pertanyaan untuk respon seragam.
@@ -487,6 +488,8 @@ export async function tambahPertanyaan(db, tesId, data) {
     });
   });
 
+  await catatAktivitasTesDiperbarui(db, tesId, tes.nama);
+
   return formatPertanyaanItem(hasil);
 }
 
@@ -673,6 +676,8 @@ export async function updatePertanyaan(db, tesId, pertanyaanId, data) {
     });
   });
 
+  await catatAktivitasTesDiperbarui(db, tesId, current.tes_skrining?.nama);
+
   return formatPertanyaanItem(hasil);
 }
 
@@ -776,6 +781,8 @@ export async function hapusPertanyaan(db, tesId, pertanyaanId) {
     }
     throw err;
   }
+
+  await catatAktivitasTesDiperbarui(db, tesId);
 
   return {
     id: pertanyaanId,

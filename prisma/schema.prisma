@@ -57,6 +57,10 @@ model sekolah {
   npsn           String   @unique @db.Char(8)
   nama           String   @db.VarChar(150)
   alamat         String?  @db.VarChar(255)
+  // Wilayah administratif sekolah (form Informasi Sekolah).
+  provinsi       String?  @db.VarChar(100)
+  kabupaten_kota String?  @db.VarChar(100)
+  kecamatan      String?  @db.VarChar(100)
   email          String   @unique @db.VarChar(191)
   username       String   @unique @db.VarChar(50)
   password_hash  String   @db.VarChar(255)
@@ -350,4 +354,19 @@ model konversi_t_score {
   tes_skrining tes_skrining @relation(fields: [tes_skrining_id], references: [id], onDelete: Restrict)
 
   @@unique([tes_skrining_id, skor_mentah])
+}
+
+/// Log aktivitas platform untuk feed Dashboard Super Admin.
+model activity_logs {
+  id          Int      @id @default(autoincrement())
+  kategori    String   @db.VarChar(30)
+  aktivitas   String   @db.VarChar(150)
+  detail      String   @db.VarChar(255)
+  status      String   @db.VarChar(50)
+  badge_color String   @db.VarChar(20)
+  entitas_id  Int?
+  created_at  DateTime @default(now())
+
+  @@index([kategori, created_at])
+  @@index([created_at])
 }

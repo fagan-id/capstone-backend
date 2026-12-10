@@ -5,6 +5,7 @@
 
 import { randomInt } from "node:crypto";
 import AppError from "../../utils/appError.js";
+import { catatAktivitas } from "../superAdmin/activityLog.js";
 
 // Tanpa 0/O dan 1/I/L agar kode tidak salah dibaca orang tua.
 const HURUF_KODE = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -151,6 +152,25 @@ export async function tambahSesi(db, sekolahId, data, sekarang = new Date()) {
         },
         include: INCLUDE_TES
       });
+
+      let namaSekolah = null;
+      if (db.sekolah && typeof db.sekolah.findUnique === "function") {
+        try {
+          const sk = await db.sekolah.findUnique({ where: { id: sekolahId }, select: { nama: true } });
+          namaSekolah = sk?.nama ?? null;
+        } catch {
+          namaSekolah = null;
+        }
+      }
+      await catatAktivitas(db, {
+        kategori: "sesi",
+        aktivitas: "Sesi baru dibuat",
+        detail: namaSekolah ? `${namaSekolah} — ${baru.nama}` : baru.nama,
+        status: "Sesi Baru",
+        badge_color: "orange",
+        entitas_id: baru.id
+      });
+
       return formatSesi(baru);
     } catch (err) {
       // Satu-satunya kolom unik yang diisi di sini adalah kode.

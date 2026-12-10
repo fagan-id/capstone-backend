@@ -12,7 +12,9 @@ import superAdminKelolaSekolahRoutes from "./superAdmin/superAdminKelolaSekolah.
 import superAdminTesSkriningRoutes from "./superAdmin/superAdminTesSkrining.js";
 import superAdminDashboardRoutes from "./superAdmin/superAdminDashboard.js";
 import superAdminSesiRoutes from "./superAdmin/superAdminSesi.js";
+import superAdminHasilRoutes from "./superAdmin/superAdminHasil.js";
 import sekolahRoutes from "./sekolah/index.js";
+import regionsRoutes from "./regions.js";
 
 /**
  * Membuat router API.
@@ -40,8 +42,15 @@ export function createRouter({ config, cekDatabase }) {
   // Rute Super Admin - Mengakhiri sesi skrining sekolah mana pun
   router.use("/super-admin/sesi", superAdminSesiRoutes);
 
+  // Rute Super Admin - Ekspor massal hasil skrining
+  router.use("/super-admin/hasil", superAdminHasilRoutes);
+  router.use("/super-admin/results", superAdminHasilRoutes);
+
   // Rute Sekolah (kelas, siswa, sesi, hasil) - hanya akun sekolah aktif
   router.use("/sekolah", sekolahRoutes);
+
+  // Rute Referensi Wilayah Indonesia (Provinsi, Kabupaten/Kota, Kecamatan)
+  router.use("/regions", regionsRoutes);
 
   router.get("/health", async (req, res) => {
     const timestamp = new Date().toISOString();

@@ -282,6 +282,31 @@ test("validasiBatchUrutanPertanyaan menolak duplikasi ID atau nomor_urut", () =>
   );
 });
 
+test("validasiTambahPertanyaan menerima skor null pada opsi Tidak tahu dan menolak skor undefined", () => {
+  const hasil = validasiTambahPertanyaan({
+    teks: "Seberapa sering anak menggunakan zat?",
+    tipe_jawaban: "skala",
+    opsi_jawaban: [
+      { label: "0", teks: "Tidak sama sekali", skor: 0, urutan: 1 },
+      { label: "TT", teks: "Tidak tahu", skor: null, urutan: 2 }
+    ]
+  }, 2);
+
+  assert.equal(hasil.opsi_jawaban[0].skor, 0);
+  assert.equal(hasil.opsi_jawaban[1].skor, null);
+
+  assert.throws(
+    () => validasiTambahPertanyaan({
+      teks: "Pertanyaan tanpa skor",
+      opsi_jawaban: [
+        { label: "0", teks: "Opsi 1", urutan: 1 },
+        { label: "1", teks: "Opsi 2", skor: 1, urutan: 2 }
+      ]
+    }, 2),
+    /Nilai\/skor pada pilihan jawaban ke-1 wajib diisi/
+  );
+});
+
 test("validasiBatchUrutanPertanyaan menolak jika array kosong", () => {
   assert.throws(
     () => validasiBatchUrutanPertanyaan({ urutan: [] }),

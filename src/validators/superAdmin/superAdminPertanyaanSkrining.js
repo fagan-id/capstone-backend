@@ -106,9 +106,16 @@ function validasiOpsiItem(o, indeks) {
     }
   }
 
-  const skor = Number(o.skor);
-  if (!Number.isInteger(skor) || skor < 0 || skor > 255) {
-    throw AppError.badRequest(`Nilai/skor pada pilihan jawaban ke-${indeks + 1} harus berupa bilangan bulat non-negatif.`);
+  let skor = null;
+  if (o.skor === undefined || o.skor === "") {
+    throw AppError.badRequest(`Nilai/skor pada pilihan jawaban ke-${indeks + 1} wajib diisi.`);
+  }
+  if (o.skor !== null) {
+    const parsedSkor = Number(o.skor);
+    if (!Number.isInteger(parsedSkor) || parsedSkor < 0 || parsedSkor > 255) {
+      throw AppError.badRequest(`Nilai/skor pada pilihan jawaban ke-${indeks + 1} harus berupa bilangan bulat non-negatif.`);
+    }
+    skor = parsedSkor;
   }
 
   const urutan = Number(o.urutan ?? indeks + 1);
