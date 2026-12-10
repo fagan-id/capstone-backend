@@ -3130,6 +3130,63 @@
                 "description": "Ekspor massal hasil skrining dari satu atau beberapa sesi dalam format `csv` (default) atau `json`, tanpa data orang tua maupun rekomendasi."
               },
               "response": []
+            },
+            {
+              "name": "DELETE Hapus Semua Sekolah (Ditolak)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{auth_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/super-admin/sekolah",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "super-admin",
+                    "sekolah"
+                  ]
+                },
+                "description": "Rute penolakan untuk `DELETE` tanpa id, supaya tidak ada hapus massal. Selalu `405` \"Operasi hapus sekolah tidak diizinkan.\".\n\nNonaktifkan sekolah satu per satu lewat Perbarui Sekolah dengan `aktif: false`."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Sesi Skrining",
+          "item": [
+            {
+              "name": "POST Akhiri Sesi (Super Admin)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{auth_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/super-admin/sesi/{{sesi_id}}/akhiri",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "super-admin",
+                    "sesi",
+                    "{{sesi_id}}",
+                    "akhiri"
+                  ]
+                },
+                "description": "Super Admin boleh mengakhiri sesi milik sekolah mana pun. `sesi_id` terisi dari folder *Sekolah → Sesi Skrining*, atau isi manual.\n\n**Error:** `400` id tidak valid, `404` sesi tidak ditemukan, `409` sesi sudah diakhiri. `401` token tidak ada/tidak valid/kedaluwarsa, `403` role bukan `SUPER_ADMIN`."
+              },
+              "response": []
             }
           ]
         },
